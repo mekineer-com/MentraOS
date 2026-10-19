@@ -141,11 +141,17 @@ describe("AccountAuthProvider deletion exclusion", () => {
   it("keeps an outer confirmation-screen reservation held through the sign-out event", async () => {
     deploymentStore.beginAccountReset()
     try {
+      let localModeError: unknown
       listener.mockImplementation(() => {
-        expect(() => deploymentStore.requestLocalMode()).toThrow("Sign-out is still finishing")
+        try {
+          deploymentStore.requestLocalMode()
+        } catch (error) {
+          localModeError = error
+        }
       })
       expect((await invoke("confirm")).is_ok()).toBe(true)
       expect(listener).toHaveBeenCalledTimes(1)
+      expect(localModeError).toEqual(expect.objectContaining({message: expect.stringContaining("Sign-out is still finishing")}))
       expect(() => deploymentStore.requestLocalMode()).toThrow("Sign-out is still finishing")
     } finally {
       deploymentStore.endAccountReset()

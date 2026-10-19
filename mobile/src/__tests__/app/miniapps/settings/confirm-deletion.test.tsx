@@ -76,11 +76,16 @@ it("keeps normal backend errors translated and releases the reset for retry", as
 it.each([false, true])("holds and releases the reset through local cleanup (failure=%s)", async (failure) => {
   jest.spyOn(console, "error").mockImplementation(() => {})
   jest.mocked(mentraAuth.confirmAccountDeletion).mockResolvedValue(Res.ok(undefined))
+  let resetCallsDuringCleanup: number[] = []
   jest.mocked(LogoutUtils.performCompleteLogout).mockImplementation(async () => {
-    expect(deploymentStore.endAccountReset).not.toHaveBeenCalled()
+    resetCallsDuringCleanup = [
+      jest.mocked(deploymentStore.beginAccountReset).mock.calls.length,
+      jest.mocked(deploymentStore.endAccountReset).mock.calls.length,
+    ]
     if (failure) throw new Error("Fictional cleanup failure")
   })
   await submit()
+  expect(resetCallsDuringCleanup).toEqual([1, 0])
   expect(LogoutUtils.performCompleteLogout).toHaveBeenCalledTimes(1)
   expect(mockReplaceAll).toHaveBeenCalledWith("/auth/start")
   expect(deploymentStore.endAccountReset).toHaveBeenCalledTimes(1)
