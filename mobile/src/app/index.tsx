@@ -55,7 +55,7 @@ export default function InitScreen() {
   const {user, session, loading: authLoading} = useAuth()
   const {replace, replaceAll, getPendingRoute, setPendingRoute, clearHistoryAndGoHome, setAnimation} =
     useNavigationStore.getState()
-  const {processUrl} = useDeeplink()
+  const {processUrl, waitForInitialUrl} = useDeeplink()
   const {activeDeployment, selectionResolved} = useDeployment()
   const rootNavigationState = useRootNavigationState()
   const isNavigationReady = rootNavigationState?.key != null
@@ -131,19 +131,20 @@ export default function InitScreen() {
       return
     }
 
+    await waitForInitialUrl()
     const pendingRoute = getPendingRoute()
     if (pendingRoute) {
       setPendingRoute(null)
       // Navigate to home first so the deep link screen has a proper back destination
       clearHistoryAndGoHome({transition: "none"})
-      setTimeout(() => processUrl(pendingRoute), DEEPLINK_DELAY)
+      setTimeout(() => processUrl(pendingRoute, false, true), DEEPLINK_DELAY)
       return
     }
 
     await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
     setAnimationDelayed()
     clearHistoryAndGoHome({transition: "none"})
-  }, [user, getPendingRoute, processUrl, clearHistoryAndGoHome, replace, replaceAll, setPendingRoute, setAnimation])
+  }, [user, getPendingRoute, processUrl, waitForInitialUrl, clearHistoryAndGoHome, replace, replaceAll, setPendingRoute, setAnimation])
 
   const checkLoggedIn = async (): Promise<void> => {
     if (!user) {

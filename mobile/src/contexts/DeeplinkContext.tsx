@@ -455,7 +455,8 @@ const deepLinkRoutes: DeepLinkRoute[] = [
 ]
 
 interface DeeplinkContextType {
-  processUrl: (url: string) => Promise<void>
+  processUrl: (url: string, initial?: boolean, replayPending?: boolean) => Promise<void>
+  waitForInitialUrl: () => Promise<void>
 }
 
 const DeeplinkContext = createContext<DeeplinkContextType>({} as DeeplinkContextType)
@@ -465,6 +466,9 @@ export const useDeeplink = () => useContext(DeeplinkContext)
 export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
   const {setSplashEnabled} = useSplashLoader()
   const lastProcessed = useRef({url: null as string | null, time: 0})
+  const deferredUrl = useRef<string | null>(null)
+  const processingUrls = useRef(new Set<string>())
+  const initialUrlReady = useRef<Promise<void> | null>(null)
   const nav = useNavigationStore.getState()
   const config = {
     scheme: "com.mentra",
@@ -495,28 +499,34 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     processUrl(url, false)
   }
 
+  const waitForInitialUrl = (): Promise<void> => {
+    if (!initialUrlReady.current) {
+      initialUrlReady.current = Linking.getInitialURL()
+        .then(async (url) => {
+          console.log("@@@@@@@@@@@@@ INITIAL URL @@@@@@@@@@@@@@@", url)
+          if (url) await processUrl(url, true)
+        })
+        .catch((error) => {
+          console.error("Error discovering initial deep link:", error)
+        })
+    }
+    return initialUrlReady.current
+  }
+
   useEffect(() => {
     const subscription = Linking.addEventListener("url", handleUrlRaw)
-    Linking.getInitialURL().then((url) => {
-      console.log("@@@@@@@@@@@@@ INITIAL URL @@@@@@@@@@@@@@@", url)
-      if (url) {
-        processUrl(url, true)
-      }
-    })
+    void waitForInitialUrl()
     return () => subscription.remove()
   }, [])
+
+  const routePathname = (url: URL): string =>
+    url.protocol === `${config.scheme}:` && url.host ? `/${url.host}${url.pathname}` : url.pathname
 
   /**
    * Find matching route for the given URL
    */
   const findMatchingRoute = (url: URL): DeepLinkRoute | null => {
-    const host = url.host
-    let pathname = url.pathname
-    const isAppScheme = url.protocol === `${config.scheme}:`
-    if (isAppScheme && host) {
-      pathname = `/${host}${pathname}`
-    }
-
+    const pathname = routePathname(url)
     for (const route of config.routes) {
       if (matchesPattern(pathname, route.pattern)) {
         return route
@@ -542,7 +552,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     const params: Record<string, string> = {}
 
     // Extract path parameters
-    const pathParts = url.pathname.split("/").filter(Boolean)
+    const pathParts = routePathname(url).split("/").filter(Boolean)
     const patternParts = pattern.split("/").filter(Boolean)
 
     for (let i = 0; i < patternParts.length; i++) {
@@ -563,7 +573,8 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     return params
   }
 
-  const processUrl = async (url: string, initial: boolean = false) => {
+  const processUrl = async (url: string, initial: boolean = false, replayPending = false) => {
+    let claimedUrl: string | null = null
     try {
       url = sanitizeDeeplinkUrl(url)
       // ignore expo-dev-deeplinks: (this was causing android to restart the app after hot-reloads twice)
@@ -575,11 +586,12 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       // Deduplicate — iOS can fire the same universal link event multiple times,
       // and on cold start both getInitialURL and addEventListener fire for the
       // same URL. Initial calls skip the check but claim the URL so that the
-      // duplicate addEventListener call is blocked. The index.tsx re-processing
-      // call happens >2s later (1s initial delay + init time + 1s DEEPLINK_DELAY)
-      // so it naturally falls outside the dedup window.
+      // duplicate addEventListener call is blocked. A route deferred to startup
+      // or sign-in can be consumed immediately, regardless of the dedup window.
       const now = Date.now()
-      if (!initial && url === lastProcessed.current.url && now - lastProcessed.current.time < 3000) {
+      const authReplay = replayPending && deferredUrl.current === url
+      if (processingUrls.current.has(url)) return
+      if (!initial && !authReplay && url === lastProcessed.current.url && now - lastProcessed.current.time < 3000) {
         console.log("DEEPLINK: Ignoring duplicate URL")
         return
       }
@@ -593,12 +605,13 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
         return
       }
 
-      // For initial URLs (cold start), set the pending route BEFORE the delay.
-      // This prevents a race condition where index.tsx init completes during the
-      // delay and calls navigateToDestination() before the pending route is set,
-      // causing it to navigate to /home instead of the deep link target.
+      // Queue cold-start navigation before yielding to startup.
       if (initial) {
+        deferredUrl.current = url
         nav.setPendingRoute(url)
+        // Protected screens need initialized app state, not just authentication.
+        // InitScreen replays them after Mantle finishes; OAuth callbacks still run here.
+        if (matchedRoute.requiresAuth) return
         await new Promise((resolve) => setTimeout(resolve, 1000))
         // If index.tsx already consumed and re-processed the pending route
         // during the delay, don't double-process it
@@ -607,6 +620,14 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
           return
         }
       }
+
+      // Only startup's explicit pending-route consumer may bypass deduplication.
+      // Claim before the asynchronous auth check so concurrent events cannot run it.
+      if (processingUrls.current.has(url)) return
+      processingUrls.current.add(url)
+      claimedUrl = url
+      if (deferredUrl.current === url) deferredUrl.current = null
+      if (nav.getPendingRoute() === url) nav.setPendingRoute(null)
 
       // small hack since some sources strip the host and we want to put the url into URL object here
       if (url.startsWith("/")) {
@@ -629,7 +650,8 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       if (matchedRoute.requiresAuth && !authed) {
         console.warn("Authentication required for route:", matchedRoute.pattern)
         // Store the URL for after authentication
-        nav.setPendingRoute(url)
+        deferredUrl.current = claimedUrl
+        nav.setPendingRoute(claimedUrl)
         setTimeout(() => {
           try {
             nav.replace("/auth/start")
@@ -637,6 +659,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
             console.warn("Navigation failed, router may not be ready:", error)
           }
         }, 100)
+        return
       }
 
       // Extract parameters from URL
@@ -664,11 +687,14 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     } catch (error) {
       console.error("Error handling deep link:", error)
       config.fallbackHandler?.(url)
+    } finally {
+      if (claimedUrl !== null) processingUrls.current.delete(claimedUrl)
     }
   }
 
   const contextValue: DeeplinkContextType = {
     processUrl,
+    waitForInitialUrl,
   }
 
   return <DeeplinkContext.Provider value={contextValue}>{children}</DeeplinkContext.Provider>

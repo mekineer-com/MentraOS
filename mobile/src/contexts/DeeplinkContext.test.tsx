@@ -57,8 +57,10 @@ jest.mock("@/utils/auth/authClient", () => ({
 }))
 
 let processUrl: ReturnType<typeof useDeeplink>["processUrl"]
+let waitForInitialUrl: ReturnType<typeof useDeeplink>["waitForInitialUrl"]
 function Probe() {
   processUrl = useDeeplink().processUrl
+  waitForInitialUrl = useDeeplink().waitForInitialUrl
   return null
 }
 
@@ -77,7 +79,87 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers())
 
-it.each(["com.mentra://unsupported-feature", "com.mentra://home", callback])(
+it("shares one initial URL discovery across the effect and repeated startup waits", async () => {
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => { await Promise.all([waitForInitialUrl(), waitForInitialUrl()]) })
+  expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+})
+
+const appLinks = [
+  "com.mentra://apps/com.fictional.reader",
+  "com.mentra://apps/com.fictional.reader/settings",
+  "https://apps.mentra.glass/apps/com.fictional.reader",
+  "https://apps.mentra.glass/apps/com.fictional.reader/settings",
+  "/apps/com.fictional.reader/settings",
+]
+
+it.each(appLinks)("consumes a fast startup replay exactly once: %s", async url => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  let startup!: Promise<void>
+  await act(async () => {
+    startup = processUrl(url, true)
+    await processUrl(url)
+  })
+  expect(mockPendingRoute).toBe(url)
+  expect(mockPush).not.toHaveBeenCalled()
+  // InitScreen consumes the pending route before replaying it.
+  mockPendingRoute = null
+  await act(async () => {
+    await processUrl(url, false, true)
+    await jest.advanceTimersByTimeAsync(1000)
+    await startup
+    await processUrl(url)
+  })
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+  expect(mockPendingRoute).toBeNull()
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000)
+    await processUrl(url)
+  })
+  expect(mockPush).toHaveBeenCalledTimes(2)
+})
+
+it.each([appLinks[3], appLinks[4]])("defers app info and claims concurrent sign-in replays: %s", async url => {
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => { await processUrl(url) })
+  expect(mockPendingRoute).toBe(url)
+  expect(mockPush).not.toHaveBeenCalled()
+  await act(async () => { await jest.advanceTimersByTimeAsync(100) })
+  expect(mockReplace).toHaveBeenCalledWith("/auth/start")
+  const pending = mockPendingRoute!
+
+  let authenticate!: (value: unknown) => void
+  ;(mentraAuth.getSession as jest.Mock).mockReturnValue(new Promise(resolve => { authenticate = resolve }))
+  let replay!: Promise<void>
+  mockPendingRoute = null
+  await act(async () => {
+    replay = processUrl(pending, false, true)
+    await processUrl(pending, false, true)
+    await processUrl(url)
+    authenticate({is_error: () => false, value: {token: "fictional-token"}})
+    await replay
+  })
+  expect(mentraAuth.getSession).toHaveBeenCalledTimes(2)
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+  expect(mockPendingRoute).toBeNull()
+})
+
+it("clears a nonprotected cold-start callback after handling it without an InitScreen replay", async () => {
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  let startup!: Promise<void>
+  await act(async () => { startup = processUrl(callback, true) })
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000)
+    await startup
+  })
+  expect(mockCompleteOAuthHandoff).toHaveBeenCalledTimes(1)
+  expect(mockPendingRoute).toBeNull()
+})
+
+it.each(["com.mentra://unsupported-feature", "com.mentra://home", callback, ...appLinks])(
   "lets only DeeplinkProvider handle the native event %s", async url => {
     const {subscribe} = jest.requireActual("expo-router/build/link/linking")
     const listeners: Array<(event: {url: string}) => unknown> = []
@@ -98,6 +180,9 @@ it.each(["com.mentra://unsupported-feature", "com.mentra://home", callback])(
       expect(mockShowAlert).toHaveBeenCalledTimes(1)
       expect(mockReplaceAll).not.toHaveBeenCalled()
       expect(mentraAuth.getSession).not.toHaveBeenCalled()
+    } else if (url.includes("/apps/")) {
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
     } else if (url.endsWith("home")) {
       expect(mockReplaceAll).toHaveBeenCalledWith("/home")
     } else {
@@ -238,6 +323,11 @@ it("clears the splash when an asynchronous callback handler throws", async () =>
 
   expect(mockCompleteOAuthHandoff).toHaveBeenCalledTimes(1)
   expect(mockSetSplashEnabled).toHaveBeenLastCalledWith(false)
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000)
+    await processUrl(callback)
+  })
+  expect(mockCompleteOAuthHandoff).toHaveBeenCalledTimes(2)
 })
 
 it("removes its native URL subscription on unmount", () => {

@@ -1,6 +1,8 @@
 import {act, fireEvent, render} from "@testing-library/react-native"
+import * as Linking from "expo-linking"
 
 import InitScreen from "@/app/index"
+import {DeeplinkProvider} from "@/contexts/DeeplinkContext"
 
 const mockInit = jest.fn()
 const mockReplace = jest.fn()
@@ -8,6 +10,9 @@ const mockReplaceAll = jest.fn()
 const mockGoHome = jest.fn()
 const mockFetchMinimumClientVersion = jest.fn()
 const mockResolvedEndpoints = jest.fn()
+const mockPush = jest.fn()
+let mockPendingRoute: string | null = null
+let mockUseRealDeeplink = false
 let mockAuthLoading = false
 let mockOnboardingDone = false
 const mockDeployment = {
@@ -27,11 +32,24 @@ jest.mock("@/contexts/AuthContext", () => ({
     return {user, session: {user}, loading: false}
   },
 }))
-jest.mock("@/contexts/DeeplinkContext", () => ({useDeeplink: () => ({processUrl: jest.fn()})}))
+jest.mock("@/contexts/DeeplinkContext", () => {
+  const actual = jest.requireActual("@/contexts/DeeplinkContext")
+  return {...actual, useDeeplink: () => mockUseRealDeeplink ? actual.useDeeplink() : {
+    processUrl: jest.fn(), waitForInitialUrl: async () => {},
+  }}
+})
+jest.mock("expo-linking", () => ({
+  addEventListener: jest.fn(() => ({remove: jest.fn()})),
+  getInitialURL: jest.fn(async () => null),
+}))
+jest.mock("@/contexts/SplashLoaderProvider", () => ({useSplashLoader: () => ({setSplashEnabled: jest.fn()})}))
+jest.mock("@/utils/auth/authClient", () => ({__esModule: true, default: {getSession: jest.fn()}}))
+jest.mock("@/utils/AlertUtils", () => ({__esModule: true, default: jest.fn()}))
 jest.mock("@/contexts/ThemeContext", () => ({useAppTheme: () => ({theme: {colors: {}}})}))
 jest.mock("@/services/deployment", () => ({
   isLocalConsumer: jest.requireActual("@/services/deployment/types").isLocalConsumer,
   useDeployment: () => ({activeDeployment: mockDeployment, selectionResolved: true}),
+  deploymentStore: {getActive: () => mockDeployment},
 }))
 jest.mock("@/services/deployment/debugOverrides", () => ({
   deploymentDebugOverrides: () => ({core: "", runtime: ""}),
@@ -43,9 +61,10 @@ jest.mock("@/stores/navigation", () => ({
     getState: () => ({
       replace: mockReplace,
       replaceAll: mockReplaceAll,
+      push: mockPush,
       clearHistoryAndGoHome: mockGoHome,
-      getPendingRoute: () => null,
-      setPendingRoute: jest.fn(),
+      getPendingRoute: () => mockPendingRoute,
+      setPendingRoute: (url: string | null) => { mockPendingRoute = url },
       setAnimation: jest.fn(),
     }),
   },
@@ -95,6 +114,9 @@ beforeEach(() => {
   jest.useFakeTimers()
   mockAuthLoading = false
   mockOnboardingDone = false
+  mockPendingRoute = null
+  mockUseRealDeeplink = false
+  jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
   process.env.EXPO_PUBLIC_MENTRAOS_VERSION = "3.2.1"
   mockInit.mockResolvedValue(undefined)
   mockResolvedEndpoints.mockReturnValue({runtime: "https://runtime.example.invalid"})
@@ -125,6 +147,66 @@ it.each([false, true])("starts Mantle and follows local startup without a token 
   expect(mockReplaceAll).not.toHaveBeenCalled()
   expect(mockFetchMinimumClientVersion).not.toHaveBeenCalled()
   expect(mockResolvedEndpoints).not.toHaveBeenCalled()
+})
+
+it.each([100, 1500, 3500])("opens a cold app link once after Mantle finishes in %s ms", async delay => {
+  const url = "https://apps.mentra.glass/apps/com.fictional.reader/settings"
+  mockUseRealDeeplink = true
+  mockOnboardingDone = true
+  jest.mocked(Linking.getInitialURL).mockResolvedValue(url)
+  let finishInit!: () => void
+  mockInit.mockReturnValue(new Promise<void>(resolve => { finishInit = resolve }))
+  render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => {})
+  expect(mockPendingRoute).toBe(url)
+  await act(async () => { await jest.advanceTimersByTimeAsync(delay) })
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(mockPendingRoute).toBe(url)
+  expect(mockGoHome).not.toHaveBeenCalled()
+  await act(async () => { finishInit() })
+  expect(mockGoHome).toHaveBeenCalledWith({transition: "none"})
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+  expect(mockGoHome.mock.invocationCallOrder[0]).toBeLessThan(mockPush.mock.invocationCallOrder[0])
+  expect(mockPendingRoute).toBeNull()
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(mockGoHome).toHaveBeenCalledTimes(1)
+  expect(mockPush).toHaveBeenCalledTimes(1)
+})
+
+it("does not lose an initial link when native URL discovery finishes after Mantle", async () => {
+  const url = "https://apps.mentra.glass/apps/com.fictional.reader/settings"
+  mockUseRealDeeplink = true
+  mockOnboardingDone = true
+  let discoverUrl!: (url: string) => void
+  jest.mocked(Linking.getInitialURL).mockReturnValue(new Promise(resolve => { discoverUrl = resolve }))
+  render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => {})
+  expect(mockInit).toHaveBeenCalledTimes(1)
+  await act(async () => { await jest.advanceTimersByTimeAsync(1500) })
+  expect(mockGoHome).not.toHaveBeenCalled()
+  await act(async () => { discoverUrl(url) })
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+  expect(mockPendingRoute).toBeNull()
+  expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])("finishes startup without an initial URL (discovery failed=%s)", async failed => {
+  mockUseRealDeeplink = true
+  mockOnboardingDone = true
+  const failure = new Error("Fictional native link discovery failure")
+  const log = jest.spyOn(console, "error").mockImplementation(() => {})
+  if (failed) jest.mocked(Linking.getInitialURL).mockRejectedValue(failure)
+  render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  expect(mockGoHome).toHaveBeenCalledTimes(1)
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(mockPendingRoute).toBeNull()
+  expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+  if (failed) expect(log).toHaveBeenCalledWith("Error discovering initial deep link:", failure)
 })
 
 it("keeps the local-mode action mounted while account restoration never finishes and has no user", async () => {
