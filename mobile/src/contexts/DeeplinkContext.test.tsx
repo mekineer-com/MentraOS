@@ -1,6 +1,7 @@
 import {act, render} from "@testing-library/react-native"
 import * as Linking from "expo-linking"
 import mentraAuth from "@/utils/auth/authClient"
+import * as nativeIntent from "@/app/+native-intent"
 
 import {DeeplinkProvider, useDeeplink} from "./DeeplinkContext"
 
@@ -75,6 +76,53 @@ beforeEach(() => {
 })
 
 afterEach(() => jest.useRealTimers())
+
+it.each(["com.mentra://unsupported-feature", "com.mentra://home", callback])(
+  "lets only DeeplinkProvider handle the native event %s", async url => {
+    const {subscribe} = jest.requireActual("expo-router/build/link/linking")
+    const listeners: Array<(event: {url: string}) => unknown> = []
+    jest.mocked(Linking.addEventListener).mockImplementation((_event, listener) => {
+      listeners.push(listener)
+      return {remove: jest.fn()}
+    })
+    const routerNavigate = jest.fn()
+    const unsubscribe = subscribe(nativeIntent)(routerNavigate)
+    mockLocalProfile = url !== callback
+    render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => {
+      await Promise.all(listeners.map(listener => listener({url})))
+      await jest.runAllTimersAsync()
+    })
+    expect(routerNavigate).not.toHaveBeenCalled()
+    if (url.includes("unsupported-feature")) {
+      expect(mockShowAlert).toHaveBeenCalledTimes(1)
+      expect(mockReplaceAll).not.toHaveBeenCalled()
+      expect(mentraAuth.getSession).not.toHaveBeenCalled()
+    } else if (url.endsWith("home")) {
+      expect(mockReplaceAll).toHaveBeenCalledWith("/home")
+    } else {
+      expect(mockCompleteOAuthHandoff).toHaveBeenCalledTimes(1)
+      expect(mockReplaceAll).toHaveBeenCalledWith("/")
+    }
+    unsubscribe()
+    jest.mocked(Linking.addEventListener).mockImplementation(() => ({remove: jest.fn()}))
+  },
+)
+
+it.each(["com.mentra://unsupported-feature", "com.mentra://home", callback])(
+  "starts Router at the normal boot route for native URL %s", async url => {
+    const {getLinkingConfig} = jest.requireActual("expo-router/build/getLinkingConfig")
+    const context = Object.assign(() => nativeIntent, {keys: () => ["./+native-intent.ts"]})
+    const config = getLinkingConfig(
+      {type: "layout", route: "", children: [], dynamic: null, contextKey: "./_layout.tsx", loadRoute: () => ({})},
+      context,
+      jest.fn(),
+      {serverUrl: url, skipGenerated: true},
+    )
+    expect(await config.getInitialURL()).toBe("/")
+    expect(mockCompleteOAuthHandoff).not.toHaveBeenCalled()
+  },
+)
 
 it.each(["local", "signed-in", "signed-out"])("leaves %s users in place for an unknown link", async mode => {
   mockLocalProfile = mode === "local"
