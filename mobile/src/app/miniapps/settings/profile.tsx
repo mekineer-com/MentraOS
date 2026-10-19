@@ -37,7 +37,7 @@ export default function ProfileSettingsPage() {
 
   const {goBack, push, replaceAll} = useNavigationStore.getState()
   const {loading, logout, user} = useAuth()
-  const {activeDeployment} = useDeployment()
+  const {activeDeployment, store} = useDeployment()
   const userData = user
     ? {
         fullName: user.name || null,
@@ -131,7 +131,11 @@ export default function ProfileSettingsPage() {
     const result = await mentraAuth.requestAccountDeletion()
     if (result.is_error()) {
       console.error("Profile: Error requesting account deletion:", result.error)
-      showAlert(translate("common:error"), mapAuthError(result.error), [{text: translate("common:ok")}])
+      showAlert(
+        translate("common:error"),
+        store.isLocalModePending() ? result.error.message : mapAuthError(result.error),
+        [{text: translate("common:ok")}],
+      )
       return
     }
     push("/miniapps/settings/confirm-deletion")

@@ -420,28 +420,38 @@ export class AccountAuthProvider extends AuthClient {
 
   public requestAccountDeletion(): AsyncResult<void, Error> {
     return Res.try_async(async () => {
-      const access = await this.ensureFreshAccess()
-      const res = await fetch(core("/api/account/delete/request"), {
-        method: "POST",
-        headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
-        body: JSON.stringify({}),
-      })
-      if (!res.ok && res.status !== 202) await throwApiError(res)
+      deploymentStore.beginAccountReset()
+      try {
+        const access = await this.ensureFreshAccess()
+        const res = await fetch(core("/api/account/delete/request"), {
+          method: "POST",
+          headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
+          body: JSON.stringify({}),
+        })
+        if (!res.ok && res.status !== 202) await throwApiError(res)
+      } finally {
+        deploymentStore.endAccountReset()
+      }
     })
   }
 
   public confirmAccountDeletion(code: string): AsyncResult<void, Error> {
     return Res.try_async(async () => {
-      const access = await this.ensureFreshAccess()
-      const res = await fetch(core("/api/account/delete/confirm"), {
-        method: "POST",
-        headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
-        body: JSON.stringify({code}),
-      })
-      if (!res.ok) await throwApiError(res)
-      // The account is gone; the server revoked every session already.
-      clearTokens()
-      authState.emit("SIGNED_OUT", {token: undefined})
+      deploymentStore.beginAccountReset()
+      try {
+        const access = await this.ensureFreshAccess()
+        const res = await fetch(core("/api/account/delete/confirm"), {
+          method: "POST",
+          headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
+          body: JSON.stringify({code}),
+        })
+        if (!res.ok) await throwApiError(res)
+        // The account is gone; the server revoked every session already.
+        clearTokens()
+        authState.emit("SIGNED_OUT", {token: undefined})
+      } finally {
+        deploymentStore.endAccountReset()
+      }
     })
   }
 
