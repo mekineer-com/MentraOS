@@ -456,7 +456,7 @@ export class RecorderController {
 
   private subscribeTranscription(): void {
     try {
-      this.transcriptUnsub = this.session.transcription.on((d) => this.onTranscript(d))
+      this.transcriptUnsub = this.session.transcription.on((d) => this.onTranscript(d), this.session.hostFeatures?.cloudSpeech === false ? {forceLocal: true} : undefined)
     } catch {
       // Transcription unavailable on this host — capture audio only.
       this.transcriptUnsub = null

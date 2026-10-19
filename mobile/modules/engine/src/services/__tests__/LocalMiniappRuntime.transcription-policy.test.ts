@@ -2,6 +2,7 @@ import {expect, mock, test} from "bun:test"
 import {readFileSync} from "node:fs"
 
 import {CaptionsController} from "../../../../../../miniapps/captions/src/background/controllers/CaptionsController"
+import {RecorderController} from "../../../../../../miniapps/recorder/src/background/controllers/RecorderController"
 import {TeleprompterController} from "../../../../../../miniapps/teleprompter/src/background/controllers/TeleprompterController"
 import {parseEnvelope, serializeEnvelope} from "../../../../miniapp/src/envelope"
 import {MiniappRequestType, MiniappResponseType} from "../../../../miniapp/src/protocol"
@@ -81,13 +82,14 @@ async function fixture(cloudSpeech: boolean | undefined, onDeviceSpeech = true) 
 }
 
 for (const cloudSpeech of [undefined, true, false]) {
-  for (const kind of ["captions", "captions-offline", "captions-language", "captions-fallback", "teleprompter"] as const) {
+  for (const kind of ["captions", "captions-offline", "captions-language", "captions-fallback", "teleprompter", "recorder"] as const) {
     test(`${kind} honors host speech policy ${cloudSpeech}`, async () => {
       const {session, app, results, deliver} = await fixture(cloudSpeech)
       const heard = mock(async () => {})
       const controller = kind === "teleprompter"
-        ? new TeleprompterController(session as never) : new CaptionsController(session as never)
-      Object.assign(controller, {handleTranscription: heard})
+        ? new TeleprompterController(session as never)
+        : kind === "recorder" ? new RecorderController(session as never) : new CaptionsController(session as never)
+      Object.assign(controller, {handleTranscription: heard, onTranscript: heard})
       if (controller instanceof CaptionsController) {
         const captions = controller as unknown as {
           settings: {language: string; useOfflineStt: boolean}; subscribeTranscription: () => void
@@ -101,6 +103,8 @@ for (const cloudSpeech of [undefined, true, false]) {
         Object.assign(controller, {ui: {send}})
         ;(controller as unknown as {sendSnapshot: () => void}).sendSnapshot()
         expect(send).toHaveBeenCalledWith("captions:snapshot", expect.objectContaining({cloudSpeech}))
+      } else if (controller instanceof RecorderController) {
+        (controller as unknown as {subscribeTranscription: () => void}).subscribeTranscription()
       } else {
         (controller as unknown as {startVoiceFollow: () => void}).startVoiceFollow()
       }
