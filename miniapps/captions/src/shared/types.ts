@@ -73,6 +73,7 @@ export interface LiveTranscript {
 
 /** Full state snapshot pushed to the UI on every WebView open. */
 export interface CaptionsSnapshot {
+  cloudSpeech?: boolean
   settings: CaptionSettings
   transcripts: Transcript[]
   displayPreview: DisplayPreview | null

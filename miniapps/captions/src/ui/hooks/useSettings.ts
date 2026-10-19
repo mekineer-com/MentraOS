@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react"
 
-import type {CaptionPosition, CaptionSettings, CaptionsDisplayCapabilities} from "../../shared/types"
+import type {CaptionPosition, CaptionSettings, CaptionsDisplayCapabilities, CaptionsSnapshot} from "../../shared/types"
 
 export type {CaptionSettings} from "../../shared/types"
 
@@ -15,6 +15,7 @@ export type {CaptionSettings} from "../../shared/types"
  */
 export function useSettings() {
   const [settings, setSettings] = useState<CaptionSettings | null>(null)
+  const [cloudSpeech, setCloudSpeech] = useState<boolean>()
   const [canPosition, setCanPosition] = useState(false)
   const [loading, setLoading] = useState(true)
   const mountedRef = useRef(true)
@@ -27,11 +28,9 @@ export function useSettings() {
     offs.push(
       on("captions:snapshot", (payload) => {
         if (!mountedRef.current) return
-        const snapshot = payload as {
-          settings: CaptionSettings
-          displayCapabilities?: CaptionsDisplayCapabilities
-        }
+        const snapshot = payload as CaptionsSnapshot
         setSettings(snapshot.settings)
+        setCloudSpeech(snapshot.cloudSpeech)
         setCanPosition(snapshot.displayCapabilities?.canPosition === true)
         setLoading(false)
       }),
@@ -108,6 +107,7 @@ export function useSettings() {
 
   return {
     settings,
+    cloudSpeech,
     canPosition,
     loading,
     error: null as string | null,

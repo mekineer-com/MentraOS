@@ -124,6 +124,8 @@ export interface ConnectAckPayload {
 }
 
 export interface HostFeatures {
+  /** Deployment allows cloud speech; false requires an on-device subscription. */
+  cloudSpeech?: boolean
   /** Host honors `startStream({captureAudio})` for the lifetime of a WHIP session. */
   captureAudio?: boolean
   /** Host keeps the UI closed until a background session that announced it sends READY. */

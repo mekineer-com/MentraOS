@@ -433,7 +433,8 @@ export class TeleprompterController {
       return
     }
     try {
-      this.transcriptionCleanup = this.session.transcription.on((data) => this.handleTranscription(data))
+      const options = this.session.hostFeatures?.cloudSpeech === false ? {forceLocal: true} : undefined
+      this.transcriptionCleanup = this.session.transcription.on((data) => this.handleTranscription(data), options)
       this.voiceActive = true
     } catch (err) {
       console.log("Teleprompter: voice-follow subscribe failed, using timed scroll", err)

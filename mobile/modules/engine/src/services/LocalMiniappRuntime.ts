@@ -1602,7 +1602,7 @@ class LocalMiniappRuntime {
         permissions: declaredPermissions,
         visibility: this.currentVisiblePackage() === packageName ? "foreground" : "background",
         configuration: getMiniappConfiguration(packageName),
-        hostFeatures: {captureAudio: true, initReady: true},
+        hostFeatures: {captureAudio: true, initReady: true, cloudSpeech: isFeatureEnabled("cloudSpeech")},
       },
       requestId,
     )

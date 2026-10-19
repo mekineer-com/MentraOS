@@ -10,6 +10,7 @@ import {DisplayPreview} from "../hooks/useTranscripts"
 
 interface SettingsProps {
   settings: CaptionSettings | null
+  cloudSpeech?: boolean
   canPosition: boolean
   displayPreview: DisplayPreview | null
   accentColor?: string
@@ -24,6 +25,7 @@ interface SettingsProps {
 
 export function Settings({
   settings,
+  cloudSpeech,
   canPosition,
   displayPreview,
   accentColor = "#6DAEA6",
@@ -154,13 +156,14 @@ export function Settings({
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-base font-medium text-gray-900 dark:text-zinc-50 font-['Red_Hat_Display']">
-                Use Offline Speech to Text Models
+                {cloudSpeech === false ? "On-device speech" : "Use Offline Speech to Text Models"}
               </p>
               <p className="mt-1 text-sm text-gray-500 dark:text-zinc-400 font-['Red_Hat_Display']">
-                Uses the downloaded on-device model instead of cloud transcription.
+                {cloudSpeech === false ? "Cloud speech is unavailable in this setup."
+                  : "Uses the downloaded on-device model instead of cloud transcription."}
               </p>
             </div>
-            <button
+            {cloudSpeech !== false && <button
               onClick={() => handleUseOfflineSttChange(!useOfflineStt)}
               className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
                 useOfflineStt ? "" : "bg-gray-300 dark:bg-zinc-600"
@@ -174,7 +177,7 @@ export function Settings({
                   useOfflineStt ? "translate-x-6" : "translate-x-1"
                 }`}
               />
-            </button>
+            </button>}
           </div>
         </div>
       </div>

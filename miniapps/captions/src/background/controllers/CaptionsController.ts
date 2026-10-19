@@ -251,6 +251,7 @@ export class CaptionsController {
 
   private sendSnapshot(): void {
     const snapshot: CaptionsSnapshot = {
+      cloudSpeech: this.session.hostFeatures?.cloudSpeech,
       settings: {...this.settings},
       transcripts: this.publicTranscripts(),
       displayPreview: this.lastDisplayPreview,
@@ -428,7 +429,8 @@ export class CaptionsController {
 
     const language = this.settings.language
     const hints = this.settings.languageHints
-    const options = this.settings.useOfflineStt ? {forceLocal: true} : {}
+    const options = this.settings.useOfflineStt || this.session.hostFeatures?.cloudSpeech === false
+      ? {forceLocal: true} : {}
 
     try {
       if (hints.length > 0) {

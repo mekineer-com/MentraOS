@@ -26,6 +26,7 @@ export function App() {
   const {developerMode, holdHandlers} = useDeveloperMode()
   const {
     settings,
+    cloudSpeech,
     canPosition,
     updateLanguage,
     updateHints,
@@ -107,6 +108,7 @@ export function App() {
           ) : activeTab === "settings" ? (
             <Settings
               settings={settings}
+              cloudSpeech={cloudSpeech}
               canPosition={canPosition}
               displayPreview={displayPreview}
               accentColor={presentation.accentColor}
