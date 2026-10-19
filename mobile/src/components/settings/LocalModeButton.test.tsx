@@ -117,7 +117,7 @@ it("logs a failed save, reports the error and permits retry without claiming suc
   expect(view.getByText(saved)).toBeTruthy()
 })
 
-it.each(["unsupported host", "workspace", "already local"])("is hidden when the store rejects %s", () => {
+it("is hidden when local mode cannot be requested", () => {
   mockCanRequest.mockReturnValue(false)
   const view = render(<LocalModeButton />)
   expect(view.toJSON()).toBeNull()

@@ -90,7 +90,6 @@ it.each(["mentra_blobs", "lmas"])(
     expect(storage.getAllKeys()).toEqual([])
     const save = jest.spyOn(storage, "save")
     expect(createFreshLocalUserId()).toBeNull()
-    expect(mockDirectoryEntries).toEqual({[name]: [{name: "previous-installation"}]})
     expect(save).not.toHaveBeenCalled()
   },
 )

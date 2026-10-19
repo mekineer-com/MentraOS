@@ -6,6 +6,7 @@ import {shouldHideMiniapp, shouldSkipMiniappInstall} from "./miniappVisibility"
 import {deploymentStore} from "@/services/deployment/store"
 import {createConsumerDeployment} from "@/services/deployment/officialManifest"
 import type {WorkspaceDeployment} from "@/services/deployment/types"
+import {IRIS_PACKAGE} from "@/effects/irisUpdateOffer"
 
 it("hides only account-dependent bundles locally, without blocking Iris or local apps", () => {
   const active = jest.spyOn(deploymentStore, "getActive").mockReturnValue(createConsumerDeployment("local-fictional"))
@@ -13,7 +14,7 @@ it("hides only account-dependent bundles locally, without blocking Iris or local
     "com.mentra.translation", "com.mentra.navigation", "com.mentra.feedback"]) {
     expect(shouldSkipMiniappInstall(packageName)).toBe(true)
   }
-  for (const packageName of ["com.openalma.iris", "com.example.local", "com.mentra.captions",
+  for (const packageName of [IRIS_PACKAGE, "com.example.local", "com.mentra.captions",
     "com.mentra.recorder", "com.mentra.teleprompter", "com.mentra.livestreamer", "com.mentra.settings"]) {
     expect(shouldSkipMiniappInstall(packageName)).toBe(false)
   }

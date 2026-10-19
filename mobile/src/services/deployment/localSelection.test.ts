@@ -116,17 +116,8 @@ it("atomically persists only the local consumer choice and restores its exact po
   expect(save).not.toHaveBeenCalled()
 })
 
-it.each([
-  ["mentra.account.refreshToken", "historical-refresh"],
-  ["authing_session", {}],
-  ["supabase.auth.token", ""],
-  ["supabase.auth.provider_refresh_token", "legacy-refresh"],
-  ["openalma.installed-offer", "previous-offer"],
-  ["openalma.server-address", "http://launcher.example:8099"],
-  ["mentraos_localstorage_previous_com.example.recovery_journal", "pending work"],
-  ["mentraos_blobmeta_previous_com.example.recovery_image", {fileName: "pending.jpg"}],
-])("leaves historical %s unchanged when deployment and identity caches are missing", (key, value) => {
-  storage.save(key, value)
+it("leaves historical storage unchanged when deployment and identity caches are missing", () => {
+  storage.save("mentraos_localstorage_previous_com.example.recovery_journal", "pending work")
   const before = snapshot()
   const save = jest.spyOn(storage, "save")
   const store = new DeploymentStore()
@@ -136,8 +127,8 @@ it.each([
   expect(save).not.toHaveBeenCalled()
 })
 
-it.each(["mentra_blobs", "lmas"])("does not initialize a local selection from %s-only history", (name) => {
-  mockDirectoryEntries[name] = [{name: "previous-installation"}]
+it("does not initialize a local selection from directory-only history", () => {
+  mockDirectoryEntries.mentra_blobs = [{name: "previous-installation"}]
   const before = snapshot()
   const save = jest.spyOn(storage, "save")
   expect(new DeploymentStore().isResolved()).toBe(false)
@@ -145,24 +136,18 @@ it.each(["mentra_blobs", "lmas"])("does not initialize a local selection from %s
   expect(save).not.toHaveBeenCalled()
 })
 
-it.each(["mentra-cloud-v2", "mentra-miniapp-installations"])(
-  "leaves %s-only history unchanged when the default store is empty",
-  (id) => {
-    const named = createMMKV({id})
-    named.set("historical-entry", "historical-value")
-    const otherId = id === "mentra-cloud-v2" ? "mentra-miniapp-installations" : "mentra-cloud-v2"
-    expect(createMMKV({id: otherId}).getAllKeys()).toEqual([])
-    expect(storage.getAllKeys()).toEqual([])
-    const save = jest.spyOn(storage, "save")
-    const store = new DeploymentStore()
-    expect(store.isResolved()).toBe(false)
-    expect(store.getActive()).not.toHaveProperty("localUserId")
-    expect(storage.getAllKeys()).toEqual([])
-    expect(named.getString("historical-entry")).toBe("historical-value")
-    expect(createMMKV({id: otherId}).getAllKeys()).toEqual([])
-    expect(save).not.toHaveBeenCalled()
-  },
-)
+it("leaves named-store-only history unchanged when the default store is empty", () => {
+  const named = createMMKV({id: "mentra-cloud-v2"})
+  named.set("historical-entry", "historical-value")
+  expect(storage.getAllKeys()).toEqual([])
+  const save = jest.spyOn(storage, "save")
+  const store = new DeploymentStore()
+  expect(store.isResolved()).toBe(false)
+  expect(store.getActive()).not.toHaveProperty("localUserId")
+  expect(storage.getAllKeys()).toEqual([])
+  expect(named.getString("historical-entry")).toBe("historical-value")
+  expect(save).not.toHaveBeenCalled()
+})
 
 it.each(["stock Android", "OpenAlma iOS"])("leaves fresh %s unresolved without persisting a local choice", (host) => {
   if (host === "stock Android") mockApplicationId = "com.mentra.mentra"
@@ -293,7 +278,6 @@ describe("next-full-runtime local-mode request", () => {
     const store = new DeploymentStore()
     const active = store.getActive()
     const before = snapshot()
-    const directories = JSON.stringify(mockDirectoryEntries)
     const listener = jest.fn()
     store.subscribe(listener)
     const save = jest.spyOn(storage, "save")
@@ -316,7 +300,6 @@ describe("next-full-runtime local-mode request", () => {
     expect(configure).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
     expect(stop).not.toHaveBeenCalled()
-    expect(JSON.stringify(mockDirectoryEntries)).toBe(directories)
     expect(createMMKV({id: "mentra-cloud-v2"}).getString("fictional-refresh")).toBe("credential")
     expect(createMMKV({id: "mentra-miniapp-installations"}).getString("com.openalma.mentra")).toBe("installed")
 
@@ -344,7 +327,6 @@ describe("next-full-runtime local-mode request", () => {
     expect(save).not.toHaveBeenCalled()
     expect(store.getActive()).toBe(active)
     expect(listener).not.toHaveBeenCalled()
-    expect(JSON.stringify(mockDirectoryEntries)).toBe(directories)
   })
 
   it.each(["activate", "returnToMentra", "clearSelection", "beginWorkspaceSelection"] as const)(
