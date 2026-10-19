@@ -1,5 +1,6 @@
 import * as Linking from "expo-linking"
 import * as WebBrowser from "expo-web-browser"
+import {usePathname} from "expo-router"
 import {FC, ReactNode, createContext, useContext, useEffect, useRef} from "react"
 import {AppState, Platform} from "react-native"
 
@@ -464,6 +465,7 @@ const DeeplinkContext = createContext<DeeplinkContextType>({} as DeeplinkContext
 export const useDeeplink = () => useContext(DeeplinkContext)
 
 export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
+  const pathname = usePathname()
   const {setSplashEnabled} = useSplashLoader()
   const lastProcessed = useRef({url: null as string | null, time: 0})
   const deferredUrl = useRef<string | null>(null)
@@ -502,9 +504,9 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
   const waitForInitialUrl = (): Promise<void> => {
     if (!initialUrlReady.current) {
       initialUrlReady.current = Linking.getInitialURL()
-        .then(async (url) => {
+        .then((url) => {
           console.log("@@@@@@@@@@@@@ INITIAL URL @@@@@@@@@@@@@@@", url)
-          if (url) await processUrl(url, true)
+          if (url) void processUrl(url, true)
         })
         .catch((error) => {
           console.error("Error discovering initial deep link:", error)
@@ -518,6 +520,19 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     void waitForInitialUrl()
     return () => subscription.remove()
   }, [])
+
+  useEffect(() => {
+    if (pathname !== "/home") return
+    let active = true
+    void waitForInitialUrl().then(() => {
+      if (!active) return
+      const pending = nav.getPendingRoute()
+      if (!pending) return
+      const parsed = new URL(pending.startsWith("/") ? "https://apps.mentra.glass" + pending : pending)
+      if (findMatchingRoute(parsed)?.requiresAuth) void processUrl(pending, false, true)
+    })
+    return () => { active = false }
+  }, [pathname])
 
   const routePathname = (url: URL): string =>
     url.protocol === `${config.scheme}:` && url.host ? `/${url.host}${url.pathname}` : url.pathname

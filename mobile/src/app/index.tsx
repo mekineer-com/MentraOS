@@ -1,4 +1,4 @@
-import {useRootNavigationState} from "expo-router"
+import {usePathname, useRootNavigationState} from "expo-router"
 import {useState, useEffect, useRef, useCallback} from "react"
 import {View, ActivityIndicator, Platform, Linking} from "react-native"
 import semver from "semver"
@@ -32,7 +32,6 @@ interface StatusConfig {
 
 // Constants
 const NAVIGATION_DELAY = 300
-const DEEPLINK_DELAY = 1000
 
 /**
  * The offline required-version cache is namespaced by the service that issued
@@ -53,9 +52,13 @@ export default function InitScreen() {
   // Hooks
   const {theme} = useAppTheme()
   const {user, session, loading: authLoading} = useAuth()
-  const {replace, replaceAll, getPendingRoute, setPendingRoute, clearHistoryAndGoHome, setAnimation} =
+  const {replace, replaceAll, clearHistoryAndGoHome, setAnimation} =
     useNavigationStore.getState()
-  const {processUrl, waitForInitialUrl} = useDeeplink()
+  const {waitForInitialUrl} = useDeeplink()
+  const pathname = usePathname()
+  const startupActive = useRef(true)
+  startupActive.current = pathname === "/"
+  useEffect(() => () => { startupActive.current = false }, [])
   const {activeDeployment, selectionResolved} = useDeployment()
   const rootNavigationState = useRootNavigationState()
   const isNavigationReady = rootNavigationState?.key != null
@@ -111,9 +114,11 @@ export default function InitScreen() {
   }, [])
 
   const navigateToDestination = useCallback(async () => {
+    if (!startupActive.current) return
     console.log("INDEX: navigateToDestination()")
     if (!user?.id) {
       await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
+      if (!startupActive.current) return
       replace(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start", {
         transition: "fade",
       })
@@ -127,26 +132,20 @@ export default function InitScreen() {
 
     if (!onboardingDone && !wearable) {
       await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
+      if (!startupActive.current) return
       replace("/onboarding/welcome", {transition: "fade"})
       return
     }
 
     await waitForInitialUrl()
-    const pendingRoute = getPendingRoute()
-    if (pendingRoute) {
-      setPendingRoute(null)
-      // Navigate to home first so the deep link screen has a proper back destination
-      clearHistoryAndGoHome({transition: "none"})
-      setTimeout(() => processUrl(pendingRoute, false, true), DEEPLINK_DELAY)
-      return
-    }
-
     await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
+    if (!startupActive.current) return
     setAnimationDelayed()
     clearHistoryAndGoHome({transition: "none"})
-  }, [user, getPendingRoute, processUrl, waitForInitialUrl, clearHistoryAndGoHome, replace, replaceAll, setPendingRoute, setAnimation])
+  }, [user, waitForInitialUrl, clearHistoryAndGoHome, replace])
 
   const checkLoggedIn = async (): Promise<void> => {
+    if (!startupActive.current) return
     if (!user) {
       replaceAll(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start")
       return
@@ -155,6 +154,7 @@ export default function InitScreen() {
   }
 
   const handleTokenExchange = async (): Promise<void> => {
+    if (!startupActive.current) return
     console.log("INDEX: handleTokenExchange()")
     // Cloud V2 cutover (issue 019): the app holds V2 tokens directly. There is no
     // legacy Cloud V1 exchange; cloud-client obtains and exchanges a subject token

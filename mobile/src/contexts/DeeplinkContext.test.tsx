@@ -14,6 +14,7 @@ const mockCompleteSignupVerification = jest.fn()
 const mockShowAlert = jest.fn()
 let mockPendingRoute: string | null = null
 let mockLocalProfile = false
+jest.mock("expo-router", () => ({usePathname: () => "/"}))
 
 jest.mock("@/services/deployment", () => ({
   deploymentStore: {getActive: () => ({kind: "consumer", ...(mockLocalProfile ? {localUserId: "local-fictional"} : {})})},

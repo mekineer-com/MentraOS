@@ -14,20 +14,23 @@ const mockPush = jest.fn()
 let mockPendingRoute: string | null = null
 let mockUseRealDeeplink = false
 let mockAuthLoading = false
+let mockSignedOut = false
 let mockOnboardingDone = false
+let mockPathname = "/"
 const mockDeployment = {
   kind: "consumer",
-  localUserId: "local-fictional-device",
+  localUserId: "local-fictional-device" as string | undefined,
   manifest: {
     appUpdates: {storeUrls: {android: null, ios: null}},
     links: {supportUrl: null},
   },
 }
 
-jest.mock("expo-router", () => ({useRootNavigationState: () => ({key: "root"})}))
+jest.mock("expo-router", () => ({useRootNavigationState: () => ({key: "root"}), usePathname: () => mockPathname}))
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => {
     if (mockAuthLoading) return {user: null, session: null, loading: true}
+    if (mockSignedOut) return {user: null, session: null, loading: false}
     const user = {id: mockDeployment.localUserId, name: "On this device", provider: "local"}
     return {user, session: {user}, loading: false}
   },
@@ -113,7 +116,10 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
   mockAuthLoading = false
+  mockSignedOut = false
+  mockDeployment.localUserId = "local-fictional-device"
   mockOnboardingDone = false
+  mockPathname = "/"
   mockPendingRoute = null
   mockUseRealDeeplink = false
   jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
@@ -156,7 +162,7 @@ it.each([100, 1500, 3500])("opens a cold app link once after Mantle finishes in 
   jest.mocked(Linking.getInitialURL).mockResolvedValue(url)
   let finishInit!: () => void
   mockInit.mockReturnValue(new Promise<void>(resolve => { finishInit = resolve }))
-  render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  const tree = render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
   await act(async () => {})
   expect(mockPendingRoute).toBe(url)
   await act(async () => { await jest.advanceTimersByTimeAsync(delay) })
@@ -164,7 +170,10 @@ it.each([100, 1500, 3500])("opens a cold app link once after Mantle finishes in 
   expect(mockPendingRoute).toBe(url)
   expect(mockGoHome).not.toHaveBeenCalled()
   await act(async () => { finishInit() })
+  await act(async () => { await jest.advanceTimersByTimeAsync(300) })
   expect(mockGoHome).toHaveBeenCalledWith({transition: "none"})
+  mockPathname = "/home"
+  tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
   await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
   expect(mockPush).toHaveBeenCalledTimes(1)
   expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
@@ -181,17 +190,103 @@ it("does not lose an initial link when native URL discovery finishes after Mantl
   mockOnboardingDone = true
   let discoverUrl!: (url: string) => void
   jest.mocked(Linking.getInitialURL).mockReturnValue(new Promise(resolve => { discoverUrl = resolve }))
-  render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  const tree = render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
   await act(async () => {})
   expect(mockInit).toHaveBeenCalledTimes(1)
   await act(async () => { await jest.advanceTimersByTimeAsync(1500) })
   expect(mockGoHome).not.toHaveBeenCalled()
   await act(async () => { discoverUrl(url) })
+  await act(async () => { await jest.advanceTimersByTimeAsync(300) })
+  mockPathname = "/home"
+  tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
   await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
   expect(mockPush).toHaveBeenCalledTimes(1)
   expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
   expect(mockPendingRoute).toBeNull()
   expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])("replays a protected link after onboarding reaches Home (late discovery=%s)", async late => {
+  const url = "com.mentra://apps/com.fictional.reader/settings"
+  mockUseRealDeeplink = true
+  let discover!: (url: string) => void
+  jest.mocked(Linking.getInitialURL).mockImplementation(() => late
+    ? new Promise(resolve => { discover = resolve }) : Promise.resolve(url))
+  const tree = render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(300) })
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome", {transition: "fade"})
+  expect(mockPush).not.toHaveBeenCalled()
+  mockOnboardingDone = true
+  mockPathname = "/home"
+  tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => { if (late) discover(url) })
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+  expect(mockPendingRoute).toBeNull()
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(mockPush).toHaveBeenCalledTimes(1)
+})
+
+it("does not replay into a screen that left Home before discovery finished", async () => {
+  const url = "com.mentra://apps/com.fictional.reader/settings"
+  let discover!: (url: string) => void
+  jest.mocked(Linking.getInitialURL).mockReturnValue(new Promise(resolve => { discover = resolve }))
+  mockPathname = "/home"
+  const tree = render(<DeeplinkProvider><></></DeeplinkProvider>)
+  mockPathname = "/settings"
+  tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => { discover(url) })
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(mockPendingRoute).toBe(url)
+  mockPathname = "/home"
+  tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => {})
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPendingRoute).toBeNull()
+})
+
+it.each(["fast", "blur", "unmount"])("does not overwrite a public link after %s startup", async mode => {
+  mockUseRealDeeplink = true
+  mockOnboardingDone = true
+  jest.mocked(Linking.getInitialURL).mockResolvedValue("com.mentra://onboarding/welcome")
+  let finishInit!: () => void
+  if (mode !== "fast") mockInit.mockReturnValue(new Promise<void>(resolve => { finishInit = resolve }))
+  const tree = render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(300) })
+  if (mode === "fast") {
+    expect(mockGoHome).toHaveBeenCalledTimes(1)
+    mockPathname = "/home"
+    tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  }
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  expect(mockPush).toHaveBeenCalledWith("/onboarding/welcome")
+  if (mode !== "fast") {
+    if (mode === "unmount") tree.unmount()
+    else {
+      mockPathname = "/onboarding/welcome"
+      tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+    }
+    await act(async () => { finishInit() })
+  }
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(mockGoHome).toHaveBeenCalledTimes(mode === "fast" ? 1 : 0)
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(mockPendingRoute).toBeNull()
+})
+
+it.each([false, true])("does not redirect stale cloud startup after another auth route opens (signed out=%s)", async signedOut => {
+  mockDeployment.localUserId = undefined
+  mockSignedOut = signedOut
+  let finishVersion!: (value: unknown) => void
+  mockFetchMinimumClientVersion.mockReturnValue(new Promise(resolve => { finishVersion = resolve }))
+  const tree = render(<InitScreen />)
+  await act(async () => {})
+  expect(mockFetchMinimumClientVersion).toHaveBeenCalledTimes(1)
+  mockPathname = "/auth/start"
+  tree.rerender(<InitScreen />)
+  await act(async () => { finishVersion({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}}) })
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  expect(mockGoHome).not.toHaveBeenCalled()
+  expect(mockInit).not.toHaveBeenCalled()
 })
 
 it.each([false, true])("finishes startup without an initial URL (discovery failed=%s)", async failed => {
