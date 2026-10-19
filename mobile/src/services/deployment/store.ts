@@ -201,7 +201,11 @@ export class DeploymentStore {
   }
 
   private requireAccountProfile(): void {
-    if (this.isLocalModePending()) throw new Error("Local mode is saved. Fully stop and restart the app to apply it.")
+    if (this.isLocalModePending()) {
+      throw new Error(
+        "Local mode is saved. Use Android Settings > Apps > OpenAlma > Force stop, then reopen the app to apply it.",
+      )
+    }
     if (isLocalConsumer(this.active)) {
       throw new Error("Account switching is not available for this local profile")
     }

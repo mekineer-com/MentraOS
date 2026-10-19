@@ -27,7 +27,8 @@ jest.mock("@/components/ignite", () => {
 })
 
 const action = "Use without Mentra account"
-const saved = "Saved. Finish your conversation, then fully stop and reopen the app. Do not sign out or clear app data."
+const saved =
+  "Saved. Finish your conversation, then open Android Settings > Apps > OpenAlma > Force stop and reopen the app. Swiping the app away is not enough. Do not sign out or clear app data."
 
 beforeEach(() => {
   jest.resetAllMocks()
@@ -58,6 +59,8 @@ it("confirms before saving and shows the persisted choice after remount", async 
       buttons: [{text: "Cancel", style: "cancel"}, {text: "Use local mode"}],
     }),
   )
+  expect(mockShowAlert.mock.calls[0][0].message).toContain("Force stop")
+  expect(mockShowAlert.mock.calls[0][0].message).toContain("cannot currently be cancelled or switched back")
   fireEvent.press(view.getByText(action))
   expect(mockShowAlert).toHaveBeenCalledTimes(1)
 

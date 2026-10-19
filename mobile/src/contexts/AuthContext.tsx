@@ -172,7 +172,11 @@ export const AuthProvider: FC<{children: React.ReactNode}> = ({children}) => {
 
   const logout = async () => {
     if (isLocalConsumer(activeDeployment)) throw new Error("No Mentra account is connected to this local profile")
-    if (store.isLocalModePending()) throw new Error("Local mode is saved. Fully stop and restart the app to apply it.")
+    if (store.isLocalModePending()) {
+      throw new Error(
+        "Local mode is saved. Use Android Settings > Apps > OpenAlma > Force stop, then reopen the app to apply it.",
+      )
+    }
     console.log("AuthContext: Starting logout process")
     try {
       if (workspaceAuth && activeDeployment.kind === "workspace") {
