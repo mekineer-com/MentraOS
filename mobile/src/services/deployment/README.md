@@ -12,6 +12,15 @@ Every active deployment has a schema-v1 `DeploymentManifest`:
   Consumer environment variables do not change these defaults. The cached source
   manifest remains unchanged when debugging.
 
+Fresh Android OpenAlma installs persist a consumer `localUserId` alongside the
+selection. This is a storage namespace and the sole account-participation choice,
+not a cloud credential. Local defaults keep OTA, local apps and QR installation,
+but disable Mentra cloud services; `localOnly` prevents even lazy construction.
+The manifest's account auth mode is not proof of participation. Existing account,
+workspace or historical app data is never adopted into a new local namespace.
+Account switching from an established local profile is not implemented. Existing
+account sign-out/reset behavior remains unchanged.
+
 `debugOverrides.ts` resolves the selected manifest with the active Core/Runtime
 overrides. `cloudClient.ts` adapts that effective manifest for the engine. Login's
 Core requests, boot's Runtime version check, Debug Settings, startup, and manual

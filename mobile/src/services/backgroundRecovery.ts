@@ -3,6 +3,7 @@ import {engine} from "@mentra/engine"
 import mantle from "@/services/MantleManager"
 import {createDeploymentAuthProvider} from "@/services/deployment/auth"
 import {deploymentStore} from "@/services/deployment/store"
+import {isLocalConsumer} from "@/services/deployment/types"
 import mentraAuth from "@/utils/auth/authClient"
 
 let recovery: Promise<void> | null = null
@@ -27,7 +28,7 @@ async function recover(): Promise<void> {
       console.warn("RECOVERY: workspace sign-in required")
       return
     }
-  } else {
+  } else if (!isLocalConsumer(deployment)) {
     const session = await mentraAuth.getSession()
     if (session.is_error()) throw session.error
     if (!session.value?.token) {

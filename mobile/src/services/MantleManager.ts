@@ -42,7 +42,7 @@ import mentraAuth from "@/utils/auth/authClient"
 import {showAlert} from "@/utils/AlertUtils"
 import {translate} from "@/i18n"
 import {Buffer} from "@craftzdog/react-native-buffer"
-import {createDeploymentAuthProvider, deploymentStore} from "@/services/deployment"
+import {createDeploymentAuthProvider, deploymentStore, isLocalConsumer} from "@/services/deployment"
 
 /**
  * Miniapp bundles shipped inside the app binary, installed on first launch by
@@ -448,7 +448,7 @@ class MantleManager {
               ),
             }),
           }
-        : {
+        : isLocalConsumer(deployment) ? {getUserId: () => deployment.localUserId} : {
             getSubjectToken: async () => {
               // Cloud V2 (issue 019): the provider mints a fresh `mentra` OEM subject
               // token which cloud-client exchanges at /api/client/auth/exchange.
@@ -577,7 +577,7 @@ class MantleManager {
     // Settings are local-first until a V2 sync lands (tracked in the ripout
     // issue; island's per-change server write is the island-side cleanup).
 
-    if (deployment.kind === "consumer") {
+    if (deployment.kind === "consumer" && !isLocalConsumer(deployment)) {
       const userRes = await mentraAuth.getUser()
       this.assertInitializationCurrent(miniappGeneration)
       if (userRes.is_ok()) {
@@ -732,7 +732,7 @@ class MantleManager {
     // Then reconcile the admin-managed preinstall registry from Cloud V2. This
     // lets Core move users to newer bundled miniapp releases without shipping a
     // new mobile binary.
-    if (!background && deploymentStore.getActive().kind === "consumer") {
+    if (!background && deployment.kind === "consumer" && !isLocalConsumer(deployment)) {
       await preinstalledMiniappSync.sync()
       if (!isCurrent()) return
     }

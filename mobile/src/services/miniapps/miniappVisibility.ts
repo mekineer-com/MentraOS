@@ -3,7 +3,19 @@ import {appRegistry} from "@mentra/engine-host-internal"
 
 import {mentraCallPackageName, shouldHideMiniapp as shouldHideByPolicy} from "@/constants/miniapps"
 import {deploymentStore} from "@/services/deployment/store"
-import type {ActiveDeployment} from "@/services/deployment/types"
+import {isLocalConsumer, type ActiveDeployment} from "@/services/deployment/types"
+
+// These shipped bundles require Mentra authentication. This is not an allowlist:
+// local apps installed by QR (including Iris) remain eligible.
+const ACCOUNT_MINIAPPS = [
+  "com.mentra.ai",
+  "com.mentra.merge",
+  "com.mentra.notes",
+  "com.mentra.translation",
+  "com.mentra.navigation",
+  "com.mentra.call",
+  "com.mentra.feedback",
+]
 
 export function isDeploymentManagedCall(deployment: ActiveDeployment = deploymentStore.getActive()): boolean {
   return (
@@ -16,6 +28,7 @@ export function isDeploymentManagedCall(deployment: ActiveDeployment = deploymen
 /** Installation eligibility must not depend on the bundle already being on disk. */
 export const shouldSkipMiniappInstall = (packageName: string): boolean => {
   const deployment = deploymentStore.getActive()
+  if (isLocalConsumer(deployment) && ACCOUNT_MINIAPPS.includes(packageName)) return true
   if (packageName === mentraCallPackageName && deployment.kind === "workspace") {
     return !isDeploymentManagedCall(deployment)
   }

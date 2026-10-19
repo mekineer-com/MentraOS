@@ -77,6 +77,17 @@ it("embeds a complete schema-v1 official manifest and respects build environment
   expect(manifest.telemetry).toBe(true)
 })
 
+it("disables account participation locally without disabling QR apps, models or OTA", () => {
+  const deployment = createConsumerDeployment("local-fictional")
+  const config = deploymentCloudConfigValues(deployment)
+  engine.settings.setManyLocal({cloud_core_url: "https://stale.example", cloud_runtime_url: "https://stale.example"})
+  expect(resolveDeploymentManifest(deployment).services).toEqual({coreUrl: null, runtimeUrl: null})
+  expect(config).toMatchObject({localOnly: true, coreUrl: null, runtimeUrl: null, runtimeRealtimeSession: false,
+    allowLegacyOtaFallback: true, features: {cloudSpeech: false, onDeviceSpeech: true}})
+  expect(config.localMiniappAllowlist).toBeNull()
+  expect(config.otaManifestUrl).toBe(createOfficialManifest().artifacts.mentraLiveOtaManifestUrl)
+})
+
 it("uses shared dev defaults for missing or blank environment values", () => {
   delete process.env.EXPO_PUBLIC_CLOUD_CORE_URL
   process.env.EXPO_PUBLIC_CLOUD_RUNTIME_URL = "   "

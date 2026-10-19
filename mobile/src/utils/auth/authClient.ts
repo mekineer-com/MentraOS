@@ -5,6 +5,7 @@ import {SETTINGS, engine} from "@mentra/engine"
 import {MentraAuthSession, MentraAuthUser, MentraSigninResponse} from "@/utils/auth/authProvider.types"
 import {AuthingWrapperClient} from "@/utils/auth/provider/authingClient"
 import {AccountAuthProvider} from "@/utils/auth/provider/accountClient"
+import {deploymentStore, isLocalConsumer} from "@/services/deployment"
 
 export abstract class AuthClient {
   public onAuthStateChange(_callback: (event: string, session: MentraAuthSession) => void): Result<any, Error> {
@@ -149,6 +150,7 @@ export default mentraAuth
 // `SIGNED_OUT` event if the user's session is terminated. This should
 // only be registered once.
 AppState.addEventListener("change", (state) => {
+  if (isLocalConsumer(deploymentStore.getActive())) return
   if (state === "active") {
     console.log("MENTRA AUTH: START AUTO REFRESH")
     mentraAuth.startAutoRefresh()

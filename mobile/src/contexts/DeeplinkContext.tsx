@@ -5,6 +5,7 @@ import {AppState, Platform} from "react-native"
 
 import {useSplashLoader} from "@/contexts/SplashLoaderProvider"
 import mentraAuth from "@/utils/auth/authClient"
+import {deploymentStore, isLocalConsumer} from "@/services/deployment"
 import {BgTimer, glassesMicProbe, parseMicProbeParams} from "@mentra/engine"
 import {useNavigationStore} from "@/stores/navigation"
 
@@ -468,6 +469,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     host: "apps.mentra.glass",
     routes: deepLinkRoutes,
     authCheckHandler: async () => {
+      if (isLocalConsumer(deploymentStore.getActive())) return true
       // TODO: this is a hack when we should really be using the auth context:
       const res = await mentraAuth.getSession()
       if (res.is_error()) {
@@ -611,6 +613,16 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       }
 
       const authed = await config.authCheckHandler()
+      const accountSettings = ["profile", "change-password", "data-export"]
+      if (
+        isLocalConsumer(deploymentStore.getActive()) &&
+        (matchedRoute.pattern.startsWith("/auth/") ||
+          (matchedRoute.pattern === "/miniapps/settings/:section" &&
+            accountSettings.includes(parsedUrl.pathname.split("/").pop()!)))
+      ) {
+        console.warn("DEEPLINK: account actions are unavailable for this local profile")
+        return
+      }
 
       // Check authentication if required
       if (matchedRoute.requiresAuth && !authed) {

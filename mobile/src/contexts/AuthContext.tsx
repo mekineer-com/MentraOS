@@ -7,6 +7,7 @@ import {
   type DeploymentAuthProvider,
   type DeploymentAuthSession,
   useDeployment,
+  isLocalConsumer,
 } from "@/services/deployment"
 import {clearDeploymentDebugOverrides} from "@/services/deployment/debugOverrides"
 import {LogoutUtils} from "@/utils/LogoutUtils"
@@ -93,7 +94,9 @@ export const AuthProvider: FC<{children: React.ReactNode}> = ({children}) => {
       setLoading(false)
     }
 
-    if (activeDeployment.kind === "consumer" && !selectionResolved) {
+    if (isLocalConsumer(activeDeployment)) {
+      applySession({user: {id: activeDeployment.localUserId, name: "On this device", provider: "local"}}, false)
+    } else if (activeDeployment.kind === "consumer" && !selectionResolved) {
       // A fresh install must not contact Mentra account services until the user
       // chooses the consumer path. Preserve seamless upgrades for already
       // signed-in consumers by recognizing their existing local token pair.
@@ -168,6 +171,7 @@ export const AuthProvider: FC<{children: React.ReactNode}> = ({children}) => {
   }
 
   const logout = async () => {
+    if (isLocalConsumer(activeDeployment)) throw new Error("No Mentra account is connected to this local profile")
     console.log("AuthContext: Starting logout process")
     try {
       if (workspaceAuth && activeDeployment.kind === "workspace") {

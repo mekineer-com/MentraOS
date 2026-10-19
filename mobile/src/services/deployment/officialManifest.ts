@@ -61,6 +61,21 @@ export function createOfficialManifest(): DeploymentManifest {
   }
 }
 
-export function createConsumerDeployment(): ConsumerDeployment {
-  return {kind: "consumer", source: "embedded", manifest: createOfficialManifest()}
+export function createConsumerDeployment(localUserId?: string): ConsumerDeployment {
+  const manifest = createOfficialManifest()
+  if (localUserId) {
+    // Auth describes the existing account provider; localUserId selects whether
+    // this consumer participates. Do not extend remote workspace auth schemas.
+    manifest.services = {coreUrl: null, runtimeUrl: null}
+    manifest.features = {
+      ...manifest.features,
+      runtimeRealtimeSession: false,
+      managedStreams: false,
+      nativeMeetings: false,
+      cloudSpeech: false,
+      navigation: false,
+    }
+    manifest.telemetry = false
+  }
+  return {kind: "consumer", source: "embedded", ...(localUserId ? {localUserId} : {}), manifest}
 }

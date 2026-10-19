@@ -1,7 +1,10 @@
 import {storage} from "@/utils/storage/storage"
 import {isOpenAlmaHost} from "@/services/openAlmaHostUpdate"
+import {Platform} from "react-native"
 
 import type {ActiveDeployment, DeploymentCandidate, WorkspaceDeployment} from "./types"
+import {isLocalConsumer} from "./types"
+import {createFreshLocalUserId} from "./localIdentity"
 import {withClearedDeploymentDebugOverrides} from "./debugOverrides"
 import {createConsumerDeployment} from "./officialManifest"
 import {deploymentManifestSchema} from "./schema"
@@ -26,7 +29,9 @@ class MmkvDeploymentStorage implements DeploymentStorage {
     // Consumer defaults belong to this build, never to a persisted snapshot.
     const result = storage.save(
       ACTIVE_DEPLOYMENT_KEY,
-      value.kind === "consumer" ? {kind: "consumer", source: "embedded"} : value,
+      value.kind === "consumer"
+        ? {kind: "consumer", source: "embedded", ...(value.localUserId ? {localUserId: value.localUserId} : {})}
+        : value,
     )
     if (result.is_error()) throw result.error
   }
@@ -44,7 +49,15 @@ export class DeploymentStore {
   private readonly listeners = new Set<(deployment: ActiveDeployment, resolved: boolean) => void>()
 
   constructor(private readonly persistence: DeploymentStorage = new MmkvDeploymentStorage()) {
-    const restored = restoreDeploymentSelection(persistence.load())
+    const saved = persistence.load()
+    let restored = restoreDeploymentSelection(saved)
+    if (saved === null) {
+      const localUserId = createFreshLocalUserId()
+      if (localUserId) {
+        restored = createConsumerDeployment(localUserId)
+        persistence.save(restored)
+      }
+    }
     this.active = restored ?? createConsumerDeployment()
     this.resolved = restored !== null
   }
@@ -70,6 +83,7 @@ export class DeploymentStore {
   }
 
   async activate(candidate: DeploymentCandidate): Promise<WorkspaceDeployment> {
+    this.requireAccountProfile()
     const deployment: WorkspaceDeployment = {
       kind: "workspace",
       source: "manual",
@@ -85,6 +99,7 @@ export class DeploymentStore {
   }
 
   async returnToMentra(): Promise<void> {
+    this.requireAccountProfile()
     // Login buttons also reconfirm an existing consumer after token expiry.
     // Only an actual deployment switch should discard its debug configuration.
     const deployment = createConsumerDeployment()
@@ -106,6 +121,7 @@ export class DeploymentStore {
 
   /** Enter discovery without allowing cached consumer credentials to opt back in. */
   async beginWorkspaceSelection(): Promise<void> {
+    this.requireAccountProfile()
     await withClearedDeploymentDebugOverrides(() => this.persistence.remove())
     this.selectingWorkspace = true
     this.setActive(createConsumerDeployment(), false)
@@ -113,6 +129,7 @@ export class DeploymentStore {
 
   /** Return to the neutral selector without opting into consumer telemetry. */
   async clearSelection(): Promise<void> {
+    this.requireAccountProfile()
     await withClearedDeploymentDebugOverrides(() => this.persistence.remove())
     this.selectingWorkspace = false
     this.setActive(createConsumerDeployment(), false)
@@ -128,12 +145,29 @@ export class DeploymentStore {
     this.resolved = resolved
     for (const listener of this.listeners) listener(deployment, resolved)
   }
+
+  private requireAccountProfile(): void {
+    if (isLocalConsumer(this.active)) {
+      throw new Error("Account switching is not available for this local profile")
+    }
+  }
 }
 
 function restoreDeploymentSelection(value: unknown): PersistedDeploymentSelection | null {
   if (!value || typeof value !== "object") return null
   const persisted = value as Partial<PersistedDeploymentSelection>
-  if (persisted.kind === "consumer" && persisted.source === "embedded") return createConsumerDeployment()
+  if (persisted.kind === "consumer" && persisted.source === "embedded") {
+    if (!("localUserId" in persisted)) return createConsumerDeployment()
+    const localUserId = (persisted as {localUserId?: unknown}).localUserId
+    if (
+      typeof localUserId !== "string" ||
+      !/^local-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(localUserId)
+    ) {
+      throw new Error("Saved local profile identity is invalid; existing data has not been changed")
+    }
+    if (Platform.OS !== "android" || !isOpenAlmaHost()) return null
+    return createConsumerDeployment(localUserId)
+  }
 
   const candidate = value as Partial<WorkspaceDeployment>
   if (

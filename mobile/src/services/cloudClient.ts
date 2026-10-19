@@ -16,7 +16,7 @@ import {cloudClientService} from "@mentra/engine-host-internal"
 
 import {SETTINGS, engine} from "@mentra/engine"
 import {devServerHost} from "@/utils/cloudClient/devHost"
-import {deploymentStore, type ActiveDeployment} from "@/services/deployment"
+import {deploymentStore, isLocalConsumer, type ActiveDeployment} from "@/services/deployment"
 import {deploymentDebugScope, resolveDeploymentManifest} from "@/services/deployment/debugOverrides"
 import {isOpenAlmaHost} from "@/services/openAlmaHostUpdate"
 
@@ -42,6 +42,7 @@ export function lc3FrameSizeBytes(): Lc3FrameSizeBytes {
  */
 export function cloudConfigValues(): {
   automaticReportsEnabled: boolean
+  localOnly?: boolean
   privateMeetings?: boolean
   coreUrl: string | null
   runtimeUrl: string | null
@@ -85,6 +86,7 @@ export function deploymentCloudConfigValues(deployment: ActiveDeployment): Retur
       : undefined
   return {
     automaticReportsEnabled: !isOpenAlmaHost(),
+    localOnly: isLocalConsumer(deployment),
     privateMeetings: deployment.kind === "workspace",
     coreUrl: manifest.services.coreUrl,
     runtimeUrl: manifest.services.runtimeUrl,

@@ -17,10 +17,13 @@ import {isIrisOffer, openAlmaAddresses, parseIrisSetupOffer} from "./irisUpdateO
 
 let mockApplicationId = "com.mentra.mentra.openalma"
 let mockDeploymentKind = "consumer"
+let mockLocalProfile = false
 let mockForegroundPackage: string | null = null
 jest.mock("@/services/deployment", () => ({
+  isLocalConsumer: jest.requireActual("@/services/deployment/types").isLocalConsumer,
   deploymentStore: {getActive: () => ({kind: mockDeploymentKind})},
-  useDeployment: () => ({activeDeployment: {kind: mockDeploymentKind}}),
+  useDeployment: () => ({activeDeployment: {kind: mockDeploymentKind,
+    ...(mockLocalProfile ? {localUserId: "local-fictional"} : {})}}),
 }))
 jest.mock("expo-application", () => ({
   get applicationId() {
@@ -77,6 +80,7 @@ beforeEach(() => {
   ;(localMiniappRuntime.getSimpleStorage as jest.Mock).mockReset()
   mockApplicationId = "com.mentra.mentra.openalma"
   mockDeploymentKind = "consumer"
+  mockLocalProfile = false
   mockForegroundPackage = null
   ;(storage.load as jest.Mock).mockImplementation(() => ({is_ok: () => false}))
   ;(storage.save as jest.Mock).mockImplementation(() => ({is_error: () => false}))
@@ -104,7 +108,8 @@ test.each([
   }
 })
 
-test("Settings reuses the address editor and opens only an available host update", async () => {
+test.each([false, true])("Settings preserves address/update controls for local=%s, hiding only account actions", async (local) => {
+  mockLocalProfile = local
   global.fetch = jest.fn(async () => {
     throw new Error("Network unavailable")
   }) as unknown as typeof fetch
@@ -117,6 +122,8 @@ test("Settings reuses the address editor and opens only an available host update
   ).toBe(true)
   expect(storage.load).toHaveBeenCalledWith("openalma.server-address")
   expect(storage.save).not.toHaveBeenCalled()
+  expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "settings:profileSettings")).toBe(!local)
+  expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "settings:feedback")).toBe(!local)
   expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "mentraUpdate:update")).toBe(false)
   const downloadUrl = "https://github.com/mekineer-com/MentraOS/releases/download/v3.2.2/OpenAlma.apk"
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined)

@@ -94,10 +94,16 @@ export interface WorkspaceDeployment {
 export interface ConsumerDeployment {
   kind: "consumer"
   source: "embedded"
+  /** Fresh fork profile: storage namespace and account-free participation choice. */
+  localUserId?: string
   manifest: DeploymentManifest
 }
 
 export type ActiveDeployment = ConsumerDeployment | WorkspaceDeployment
+
+export function isLocalConsumer(deployment: ActiveDeployment): deployment is ConsumerDeployment & {localUserId: string} {
+  return deployment.kind === "consumer" && typeof deployment.localUserId === "string"
+}
 
 export interface DeploymentCandidate {
   workspaceOrigin: string

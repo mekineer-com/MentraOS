@@ -83,6 +83,16 @@ test("does not resurrect a signed-out session", async () => {
   expect(engine.glasses.connectDefault).not.toHaveBeenCalled()
 })
 
+test("restores a resolved local profile without account restoration", async () => {
+  ;(deploymentStore.getActive as jest.Mock).mockReturnValue({kind: "consumer", localUserId: "local-fictional"})
+  ;(mentraAuth.getSession as jest.Mock).mockRejectedValue(new Error("Mentra is unavailable"))
+  await recoverBackgroundRuntime()
+  expect(mentraAuth.getSession).not.toHaveBeenCalled()
+  expect(mantle.init).toHaveBeenCalledWith({background: true})
+  expect(mantle.waitForMiniapps).toHaveBeenCalled()
+  expect(engine.glasses.connectDefault).toHaveBeenCalledTimes(1)
+})
+
 test("does not start services during unresolved deployment selection", async () => {
   jest.mocked(deploymentStore.isResolved).mockReturnValue(false)
   await recoverBackgroundRuntime()

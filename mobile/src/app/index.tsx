@@ -15,7 +15,7 @@ import {SETTINGS, engine, useSetting, BgTimer} from "@mentra/engine"
 import {SplashVideo} from "@/components/splash/SplashVideo"
 import {resolvedEndpoints} from "@/services/cloudClient"
 import {fetchMinimumClientVersion} from "@/utils/cloudVersion"
-import {useDeployment} from "@/services/deployment"
+import {isLocalConsumer, useDeployment} from "@/services/deployment"
 import {deploymentDebugOverrides, saveDeploymentCloudOverrides} from "@/services/deployment/debugOverrides"
 import {isOpenAlmaHost} from "@/services/openAlmaHostUpdate"
 
@@ -158,7 +158,7 @@ export default function InitScreen() {
     // legacy Cloud V1 exchange; cloud-client obtains and exchanges a subject token
     // itself via the auth provider. Boot just needs a valid session, then init.
     const token = session?.token
-    if (!token) {
+    if (!token && !isLocalConsumer(activeDeployment)) {
       // A cached user alone cannot start Engine. Return to login instead of
       // leaving Continue Anyway and Retry looping on the auth-error screen.
       replaceAll(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start")
@@ -173,6 +173,18 @@ export default function InitScreen() {
   }
 
   const checkCloudVersion = async (isRetry = false): Promise<void> => {
+    if (isLocalConsumer(activeDeployment)) {
+      setIsRetrying(isRetry)
+      try {
+        await handleTokenExchange()
+      } catch (error) {
+        console.error("Local startup failed:", error)
+        setState("connection")
+      } finally {
+        setIsRetrying(false)
+      }
+      return
+    }
     // Only show loading screen on initial load, not on retry
     if (!isRetry) {
       setState("loading")

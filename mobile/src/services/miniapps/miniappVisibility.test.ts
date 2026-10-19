@@ -7,6 +7,19 @@ import {deploymentStore} from "@/services/deployment/store"
 import {createConsumerDeployment} from "@/services/deployment/officialManifest"
 import type {WorkspaceDeployment} from "@/services/deployment/types"
 
+it("hides only account-dependent bundles locally, without blocking Iris or local apps", () => {
+  const active = jest.spyOn(deploymentStore, "getActive").mockReturnValue(createConsumerDeployment("local-fictional"))
+  for (const packageName of ["com.mentra.ai", "com.mentra.call", "com.mentra.merge", "com.mentra.notes",
+    "com.mentra.translation", "com.mentra.navigation", "com.mentra.feedback"]) {
+    expect(shouldSkipMiniappInstall(packageName)).toBe(true)
+  }
+  for (const packageName of ["com.openalma.iris", "com.example.local", "com.mentra.captions",
+    "com.mentra.recorder", "com.mentra.teleprompter", "com.mentra.livestreamer", "com.mentra.settings"]) {
+    expect(shouldSkipMiniappInstall(packageName)).toBe(false)
+  }
+  active.mockRestore()
+})
+
 describe("live iOS miniapp visibility policy", () => {
   const originalIdentity = appRegistry.getReleaseIdentity
   const originalVersions = appRegistry.getInstalledVersions

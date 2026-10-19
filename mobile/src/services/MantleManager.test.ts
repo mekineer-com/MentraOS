@@ -1068,6 +1068,21 @@ describe("runtime recovery initialization", () => {
     jest.useRealTimers()
   })
 
+  it("starts the full local engine without token providers or Core registry synchronization", async () => {
+    const local = createConsumerDeployment("local-fictional")
+    jest.mocked(deploymentStore.getActive).mockReturnValue(local)
+    await manager.init()
+    await manager.waitForMiniapps()
+    const options = jest.mocked(engine.configure).mock.calls.at(-1)?.[0]
+    expect(options?.config).toMatchObject({localOnly: true, coreUrl: null, runtimeUrl: null})
+    expect(Object.keys(options?.auth ?? {})).toEqual(["getUserId"])
+    expect(await options?.auth?.getUserId?.()).toBe("local-fictional")
+    expect(engine.start).toHaveBeenCalledTimes(1)
+    expect(localMiniappRuntime.initialize).toHaveBeenCalledTimes(1)
+    expect(preinstalledMiniappSync.sync).not.toHaveBeenCalled()
+    expect(manager.installBundledMiniapps).toHaveBeenCalledTimes(1)
+  })
+
   it.each([false, true])(
     "runs deferred foreground synchronization once after recovery (still pending=%s)",
     async (stillPending) => {

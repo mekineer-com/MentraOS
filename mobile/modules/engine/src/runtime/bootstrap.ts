@@ -28,6 +28,8 @@ export interface IslandAuth {
 }
 
 export interface IslandConfigValues {
+  /** No account services or cloud client; retain native/local runtime services. */
+  localOnly?: boolean
   /** Host opt-out from automatic diagnostics. Omitted preserves OEM defaults. */
   automaticReportsEnabled?: boolean
   /** Workspace calls use Runtime credentials and cannot access the public Call backend. */

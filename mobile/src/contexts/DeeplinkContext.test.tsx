@@ -1,14 +1,22 @@
 import {act, render} from "@testing-library/react-native"
 import * as Linking from "expo-linking"
+import mentraAuth from "@/utils/auth/authClient"
 
 import {DeeplinkProvider, useDeeplink} from "./DeeplinkContext"
 
 const mockSetSplashEnabled = jest.fn()
 const mockReplaceAll = jest.fn()
 const mockReplace = jest.fn()
+const mockPush = jest.fn()
 const mockCompleteOAuthHandoff = jest.fn()
 const mockCompleteSignupVerification = jest.fn()
 let mockPendingRoute: string | null = null
+let mockLocalProfile = false
+
+jest.mock("@/services/deployment", () => ({
+  deploymentStore: {getActive: () => ({kind: "consumer", ...(mockLocalProfile ? {localUserId: "local-fictional"} : {})})},
+  isLocalConsumer: (deployment: {localUserId?: string}) => Boolean(deployment.localUserId),
+}))
 
 jest.mock("expo-linking", () => ({
   addEventListener: jest.fn(() => ({remove: jest.fn()})),
@@ -26,6 +34,7 @@ jest.mock("@/stores/navigation", () => ({
     getState: () => ({
       replaceAll: mockReplaceAll,
       replace: mockReplace,
+      push: mockPush,
       setAnimation: jest.fn(),
       setPendingRoute: (url: string) => {
         mockPendingRoute = url
@@ -57,10 +66,38 @@ beforeEach(() => {
   mockCompleteOAuthHandoff.mockResolvedValue({is_error: () => false})
   mockCompleteSignupVerification.mockResolvedValue({is_error: () => false})
   mockPendingRoute = null
+  mockLocalProfile = false
   jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
 })
 
 afterEach(() => jest.useRealTimers())
+
+it("does not restore an account or exchange auth links for a local profile", async () => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    await processUrl(callback)
+    await processUrl("com.mentra://auth/start")
+    await processUrl("com.mentra://miniapps/settings/profile")
+    await processUrl("com.mentra://miniapps/settings/change-password")
+  })
+  expect(mentraAuth.getSession).not.toHaveBeenCalled()
+  expect(mockCompleteOAuthHandoff).not.toHaveBeenCalled()
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it("admits local home and pairing links without asking Mentra for a session", async () => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    await processUrl("com.mentra://home")
+    await processUrl("com.mentra://pairing/guide")
+  })
+  expect(mockReplaceAll).toHaveBeenCalledWith("/home")
+  expect(mockPush).toHaveBeenCalledWith("/pairing/guide")
+  expect(mentraAuth.getSession).not.toHaveBeenCalled()
+})
 
 it.each(["", "#", "#_=_"])("completes a warm OAuth callback with suffix %j without a timer", async (suffix) => {
   render(

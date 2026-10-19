@@ -18,8 +18,10 @@ import * as Application from "expo-application"
 import {OPENALMA_HOST_PACKAGE} from "@/effects/irisUpdateOffer"
 import {openOpenAlmaHostUpdate, useOpenAlmaHostUpdate} from "@/services/openAlmaHostUpdate"
 import {showAlert} from "@/contexts/ModalContext"
+import {isLocalConsumer, useDeployment} from "@/services/deployment"
 
 export default function MainSettingsPage() {
+  const {activeDeployment} = useDeployment()
   const {theme} = useAppTheme()
   const {push} = useNavigationStore.getState()
   const [debugMode] = useSetting(SETTINGS.debug_mode.key)
@@ -51,7 +53,7 @@ export default function MainSettingsPage() {
         // Keep the indicator at the viewport edge during the miniapp's animated transitions.
         automaticallyAdjustsScrollIndicatorInsets={false}>
         <View style={{flex: 1, gap: theme.spacing.s6}}>
-          <Group title={translate("account:accountSettings")}>
+          {!isLocalConsumer(activeDeployment) && <Group title={translate("account:accountSettings")}>
             <RouteButton
               icon={<Icon name="circle-user" size={24} color={theme.colors.secondary_foreground} />}
               label={translate("settings:profileSettings")}
@@ -67,7 +69,7 @@ export default function MainSettingsPage() {
                 })
               }
             />
-          </Group>
+          </Group>}
 
           {/* Device/glasses settings, flattened inline (previously a separate page) */}
           <DeviceSettingsSection />

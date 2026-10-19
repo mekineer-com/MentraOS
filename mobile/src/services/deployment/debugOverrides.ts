@@ -3,6 +3,7 @@ import {engine, SETTINGS} from "@mentra/engine"
 import {devServerHost, METRO_AUTO} from "@/utils/cloudClient/devHost"
 
 import type {ActiveDeployment, DeploymentManifest} from "./types"
+import {isLocalConsumer} from "./types"
 
 export function deploymentDebugScope(deployment: ActiveDeployment): string {
   return deployment.kind === "consumer"
@@ -22,6 +23,7 @@ export function deploymentDebugOverrides(deployment: ActiveDeployment): {core?: 
 }
 
 export function resolveDeploymentManifest(deployment: ActiveDeployment): DeploymentManifest {
+  if (isLocalConsumer(deployment)) return deployment.manifest
   const overrides = deploymentDebugOverrides(deployment)
   const resolve = (override: string | undefined, baseline: string | null, port: number) => {
     if (!override) return baseline
