@@ -10,7 +10,7 @@ import {preinstalledMiniappSync} from "@/services/miniapps/preinstalledMiniappSy
 import {deploymentManagedMiniappSync} from "@/services/miniapps/deploymentManagedMiniappSync"
 import builtInMiniappCatalog from "@/services/miniapps/BuiltInMiniappCatalog"
 import {BUNDLED_MINIAPPS} from "@/generated/bundledMiniapps"
-import {CHINA_HIDDEN_APPS, mentraCallPackageName, notifyPackageName} from "@/constants/miniapps"
+import {CHINA_HIDDEN_APPS, isChinaBuild, mentraCallPackageName, notifyPackageName} from "@/constants/miniapps"
 import {IosMiniappVisibility} from "@/services/miniapps/IosMiniappVisibility"
 import {shouldHideMiniapp} from "@/services/miniapps/miniappVisibility"
 import {storage} from "@/utils/storage"
@@ -748,7 +748,7 @@ class MantleManager {
     // upgraded bundles are on disk first. Already-running contexts are left
     // alone when foreground reconciliation follows background recovery.
     await miniappLauncher
-      .autostartLocalMiniapps()
+      .autostartLocalMiniapps(isLocalConsumer(deployment) ? shouldHideMiniapp : undefined)
       .catch((e) => console.warn("MANTLE: autostartLocalMiniapps failed", e))
   }
 
@@ -886,6 +886,8 @@ class MantleManager {
    * Hide (and stop) miniapps this build must not surface, including leftover installs.
    */
   private hidePlatformBlockedMiniapps() {
+    // Local-only exclusions are skipped during restore, not deleted from saved running state.
+    if (isLocalConsumer(deploymentStore.getActive()) && !isChinaBuild()) return
     for (const packageName of CHINA_HIDDEN_APPS) {
       if (!shouldHideMiniapp(packageName)) continue
       engine.miniapps.setHiddenStatus(packageName, true)

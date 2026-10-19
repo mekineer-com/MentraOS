@@ -15,6 +15,7 @@ import AppleIcon from "assets/icons/component/AppleIcon"
 import GoogleIcon from "assets/icons/component/GoogleIcon"
 import {MentraLogoStandalone} from "@/components/brands/MentraLogoStandalone"
 import {useDeployment} from "@/services/deployment"
+import {LocalModeButton} from "@/components/settings/LocalModeButton"
 
 export default function LoginScreen() {
   const {push, setAnimation} = useNavigationStore.getState()
@@ -140,6 +141,7 @@ export default function LoginScreen() {
         </View>
 
         <Text className="text-[11px] text-muted-foreground text-center mt-2">{translate("login:termsText")}</Text>
+        <LocalModeButton />
 
         <View className="flex-row items-center my-6">
           <View className="flex-1 h-px bg-border" />

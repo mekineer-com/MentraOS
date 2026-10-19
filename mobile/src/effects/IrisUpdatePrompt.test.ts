@@ -48,6 +48,7 @@ jest.mock("@mentra/engine", () => ({
 }))
 jest.mock("@/components/dev/VersionInfo", () => ({VersionInfo: () => null}))
 jest.mock("@/components/settings/DeviceSettingsSection", () => ({DeviceSettingsSection: () => null}))
+jest.mock("@/components/settings/LocalModeButton", () => ({LocalModeButton: () => null}))
 jest.mock("@/components/ui/RouteButton", () => ({RouteButton: jest.fn(() => null)}))
 jest.mock("@/components/ui/Spacer", () => ({Spacer: () => null}))
 jest.mock("@/contexts/ThemeContext", () => ({useAppTheme: () => ({theme: {

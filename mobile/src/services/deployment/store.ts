@@ -4,7 +4,7 @@ import {Platform} from "react-native"
 
 import type {ActiveDeployment, DeploymentCandidate, WorkspaceDeployment} from "./types"
 import {isLocalConsumer} from "./types"
-import {createFreshLocalUserId} from "./localIdentity"
+import {createFreshLocalUserId, isStorageUserId, resolveExistingLocalUserId} from "./localIdentity"
 import {withClearedDeploymentDebugOverrides} from "./debugOverrides"
 import {createConsumerDeployment} from "./officialManifest"
 import {deploymentManifestSchema} from "./schema"
@@ -46,6 +46,7 @@ export class DeploymentStore {
   private active: ActiveDeployment
   private resolved: boolean
   private selectingWorkspace = false
+  private accountResets = 0
   private readonly listeners = new Set<(deployment: ActiveDeployment, resolved: boolean) => void>()
 
   constructor(private readonly persistence: DeploymentStorage = new MmkvDeploymentStorage()) {
@@ -60,6 +61,14 @@ export class DeploymentStore {
     }
     this.active = restored ?? createConsumerDeployment()
     this.resolved = restored !== null
+    if (restored && isLocalConsumer(restored)) {
+      // A late cloud write before shutdown must not redirect the chosen local scope.
+      const cached = storage.load<string>("mentra.localMiniapp.userId")
+      if (cached.is_error() || cached.value !== restored.localUserId) {
+        const result = storage.save("mentra.localMiniapp.userId", restored.localUserId)
+        if (result.is_error()) throw result.error
+      }
+    }
   }
 
   getActive(): ActiveDeployment {
@@ -74,6 +83,40 @@ export class DeploymentStore {
   /** True while the user is deliberately replacing a consumer selection. */
   isSelectingWorkspace(): boolean {
     return this.selectingWorkspace
+  }
+
+  canRequestLocalMode(): boolean {
+    return (
+      Platform.OS === "android" &&
+      isOpenAlmaHost() &&
+      this.active.kind === "consumer" &&
+      !isLocalConsumer(this.active) &&
+      !this.selectingWorkspace
+    )
+  }
+
+  isLocalModePending(): boolean {
+    const saved = restoreDeploymentSelection(this.persistence.load())
+    return !isLocalConsumer(this.active) && saved !== null && isLocalConsumer(saved)
+  }
+
+  /** Save the owner's choice for the next full JS runtime, never reconfigure this one. */
+  requestLocalMode(): void {
+    if (!this.canRequestLocalMode()) throw new Error("Local mode is not available for this deployment")
+    if (this.accountResets > 0)
+      throw new Error("Sign-out is still finishing. Nothing was changed. Try again afterward.")
+    if (this.isLocalModePending()) return
+    this.persistence.save(createConsumerDeployment(resolveExistingLocalUserId()))
+  }
+
+  /** Serialize destructive logout against a queued data-preserving choice. */
+  beginAccountReset(): void {
+    this.requireAccountProfile()
+    this.accountResets += 1
+  }
+
+  endAccountReset(): void {
+    this.accountResets -= 1
   }
 
   /** Whether Mentra-owned telemetry may initialize for the current selection. */
@@ -92,9 +135,12 @@ export class DeploymentStore {
       manifest: candidate.manifest,
       activatedAt: new Date().toISOString(),
     }
-    await withClearedDeploymentDebugOverrides(() => this.persistence.save(deployment))
-    this.selectingWorkspace = false
-    this.setActive(deployment)
+    await withClearedDeploymentDebugOverrides(() => {
+      this.requireAccountProfile()
+      this.persistence.save(deployment)
+      this.selectingWorkspace = false
+      this.setActive(deployment)
+    })
     return deployment
   }
 
@@ -103,18 +149,20 @@ export class DeploymentStore {
     // Login buttons also reconfirm an existing consumer after token expiry.
     // Only an actual deployment switch should discard its debug configuration.
     const deployment = createConsumerDeployment()
-    if (this.active.kind === "workspace" || this.selectingWorkspace) {
-      await withClearedDeploymentDebugOverrides(() => this.persistence.save(deployment))
-    } else {
+    const commit = () => {
+      this.requireAccountProfile()
       this.persistence.save(deployment)
+      this.selectingWorkspace = false
+      this.setActive(deployment, true)
     }
-    this.selectingWorkspace = false
-    this.setActive(deployment, true)
+    if (this.active.kind === "workspace" || this.selectingWorkspace) {
+      await withClearedDeploymentDebugOverrides(commit)
+    } else commit()
   }
 
   /** Upgrade an existing consumer login without treating restoration as a switch. */
   restoreConsumerSessionSelection(): void {
-    if (this.active.kind !== "consumer" || this.resolved || this.selectingWorkspace) return
+    if (this.active.kind !== "consumer" || this.resolved || this.selectingWorkspace || this.isLocalModePending()) return
     this.persistence.save(this.active)
     this.setActive(this.active, true)
   }
@@ -122,17 +170,23 @@ export class DeploymentStore {
   /** Enter discovery without allowing cached consumer credentials to opt back in. */
   async beginWorkspaceSelection(): Promise<void> {
     this.requireAccountProfile()
-    await withClearedDeploymentDebugOverrides(() => this.persistence.remove())
-    this.selectingWorkspace = true
-    this.setActive(createConsumerDeployment(), false)
+    await withClearedDeploymentDebugOverrides(() => {
+      this.requireAccountProfile()
+      this.persistence.remove()
+      this.selectingWorkspace = true
+      this.setActive(createConsumerDeployment(), false)
+    })
   }
 
   /** Return to the neutral selector without opting into consumer telemetry. */
   async clearSelection(): Promise<void> {
     this.requireAccountProfile()
-    await withClearedDeploymentDebugOverrides(() => this.persistence.remove())
-    this.selectingWorkspace = false
-    this.setActive(createConsumerDeployment(), false)
+    await withClearedDeploymentDebugOverrides(() => {
+      this.requireAccountProfile()
+      this.persistence.remove()
+      this.selectingWorkspace = false
+      this.setActive(createConsumerDeployment(), false)
+    })
   }
 
   subscribe(listener: (deployment: ActiveDeployment, resolved: boolean) => void): () => void {
@@ -147,6 +201,7 @@ export class DeploymentStore {
   }
 
   private requireAccountProfile(): void {
+    if (this.isLocalModePending()) throw new Error("Local mode is saved. Fully stop and restart the app to apply it.")
     if (isLocalConsumer(this.active)) {
       throw new Error("Account switching is not available for this local profile")
     }
@@ -159,10 +214,7 @@ function restoreDeploymentSelection(value: unknown): PersistedDeploymentSelectio
   if (persisted.kind === "consumer" && persisted.source === "embedded") {
     if (!("localUserId" in persisted)) return createConsumerDeployment()
     const localUserId = (persisted as {localUserId?: unknown}).localUserId
-    if (
-      typeof localUserId !== "string" ||
-      !/^local-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(localUserId)
-    ) {
+    if (!isStorageUserId(localUserId)) {
       throw new Error("Saved local profile identity is invalid; existing data has not been changed")
     }
     if (Platform.OS !== "android" || !isOpenAlmaHost()) return null

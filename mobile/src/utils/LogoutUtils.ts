@@ -9,6 +9,7 @@ import GlobalEventEmitter from "@/utils/GlobalEventEmitter"
 import mentraAuth from "@/utils/auth/authClient"
 import {storage} from "@/utils/storage"
 import {cloudClient} from "@/services/cloudClient"
+import {deploymentStore} from "@/services/deployment/store"
 
 export class LogoutUtils {
   private static readonly TAG = "LogoutUtils"
@@ -18,6 +19,7 @@ export class LogoutUtils {
    * This should be used for both regular logout and account deletion scenarios
    */
   public static async performCompleteLogout(options: {skipAuthSignOut?: boolean} = {}): Promise<void> {
+    deploymentStore.beginAccountReset()
     console.log(`${this.TAG}: Starting complete logout process...`)
 
     try {
@@ -84,6 +86,8 @@ export class LogoutUtils {
     } catch (error) {
       console.error(`${this.TAG}: Error during logout process:`, error)
       // Continue with cleanup even if some steps fail
+    } finally {
+      deploymentStore.endAccountReset()
     }
   }
 

@@ -16,6 +16,7 @@ const mockWorkspaceAuth = {
   onStateChange: jest.fn(() => mockWorkspaceUnsubscribe),
 }
 const mockStore = {
+  isLocalModePending: jest.fn(() => false),
   isSelectingWorkspace: jest.fn(() => false),
   restoreConsumerSessionSelection: jest.fn(),
 }
@@ -69,6 +70,7 @@ async function mountProvider() {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockStore.isLocalModePending.mockReturnValue(false)
   mockDeployment = {kind: "consumer", localUserId: undefined, manifest: {telemetry: true}}
   mockCreateDeploymentAuthProvider.mockReturnValue(mockWorkspaceAuth)
   mockGetSession.mockResolvedValue({is_error: () => false, value: null})
@@ -160,4 +162,17 @@ it("retains workspace identity and credentials without using the consumer accoun
   expect(mockEnsureDevModeForUser).not.toHaveBeenCalled()
   tree.unmount()
   expect(mockWorkspaceUnsubscribe).toHaveBeenCalledTimes(1)
+})
+
+it("keeps the current account session intact when logout is blocked by a queued local switch", async () => {
+  const session = {token: "fictional-account-token", user: {id: "fictional-account", name: "Test User"}}
+  mockGetSession.mockResolvedValue({is_error: () => false, value: session})
+  const tree = await mountProvider()
+  mockStore.isLocalModePending.mockReturnValue(true)
+  await act(async () => {
+    await expect(auth.logout()).rejects.toThrow("Local mode is saved")
+  })
+  expect(auth.session).toBe(session)
+  expect(auth.user).toBe(session.user)
+  tree.unmount()
 })

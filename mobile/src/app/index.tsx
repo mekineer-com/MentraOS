@@ -18,6 +18,7 @@ import {fetchMinimumClientVersion} from "@/utils/cloudVersion"
 import {isLocalConsumer, useDeployment} from "@/services/deployment"
 import {deploymentDebugOverrides, saveDeploymentCloudOverrides} from "@/services/deployment/debugOverrides"
 import {isOpenAlmaHost} from "@/services/openAlmaHostUpdate"
+import {LocalModeButton} from "@/components/settings/LocalModeButton"
 
 // Types
 type ScreenState = "loading" | "connection" | "outdated" | "success"
@@ -371,6 +372,7 @@ export default function InitScreen() {
     return (
       <Screen preset="fixed">
         <SplashVideo label={appBootExtraInfo ? bootPhase : undefined} />
+        <View className="absolute bottom-8 left-6 right-6"><LocalModeButton /></View>
       </Screen>
     )
   }
@@ -408,6 +410,7 @@ export default function InitScreen() {
 
       {/* Buttons */}
       <View className="gap-3">
+        <LocalModeButton />
         {state === "connection" && (
           <Button
             flexContainer

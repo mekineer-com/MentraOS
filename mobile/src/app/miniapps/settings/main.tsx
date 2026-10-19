@@ -19,6 +19,7 @@ import {OPENALMA_HOST_PACKAGE} from "@/effects/irisUpdateOffer"
 import {openOpenAlmaHostUpdate, useOpenAlmaHostUpdate} from "@/services/openAlmaHostUpdate"
 import {showAlert} from "@/contexts/ModalContext"
 import {isLocalConsumer, useDeployment} from "@/services/deployment"
+import {LocalModeButton} from "@/components/settings/LocalModeButton"
 
 export default function MainSettingsPage() {
   const {activeDeployment} = useDeployment()
@@ -75,6 +76,7 @@ export default function MainSettingsPage() {
           <DeviceSettingsSection />
 
           <Group title={translate("account:appSettings")}>
+            <LocalModeButton />
             {Application.applicationId === OPENALMA_HOST_PACKAGE && (
               <OpenAlmaAddressEditor />
             )}

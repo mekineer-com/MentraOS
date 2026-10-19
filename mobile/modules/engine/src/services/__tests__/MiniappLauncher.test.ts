@@ -8,10 +8,16 @@ import type {MentraJSRouter} from "../MentraJSRouter"
 
 // getActiveVersion is mutable so a test can force an "unresolvable" bundle.
 let activeVersion = "1.0.0"
+let installedMiniapps: Array<{packageName: string; local: boolean}> = []
+const runningStates = new Map<string, boolean>()
+const saveRunningState = mock((packageName: string, running: boolean) => {
+  runningStates.set(packageName, running)
+})
 
 mock.module("../AppRegistry", () => ({
   default: {
     getActiveVersion: async () => activeVersion,
+    getInstalledMiniapps: async () => installedMiniapps,
     getMiniappEntryPaths: () => ({background: "file:///bundle/bg.js", ui: "file:///bundle/ui.html"}),
     getMiniappManifest: () => ({permissions: [{type: "MICROPHONE"}], hardwareRequirements: []}),
     getReleaseIdentity: () => null,
@@ -20,11 +26,8 @@ mock.module("../AppRegistry", () => ({
     installFromUrl: async () => ({is_ok: () => true, is_error: () => false}),
     gcDevVersions: () => {},
   },
-  // MiniappLauncher imports these named exports for its autostart path; none of
-  // these tests exercise autostart, but the bindings must exist for the module
-  // graph to load. Keep them inert.
-  getLocalAppRunningState: () => false,
-  saveLocalAppRunningState: () => {},
+  getLocalAppRunningState: (packageName: string) => runningStates.get(packageName) ?? false,
+  saveLocalAppRunningState: saveRunningState,
 }))
 mock.module("../DevServerBridge", () => ({default: {connect: () => {}}}))
 
@@ -87,6 +90,9 @@ describe("MiniappLauncher", () => {
 
   beforeEach(() => {
     activeVersion = "1.0.0"
+    installedMiniapps = []
+    runningStates.clear()
+    saveRunningState.mockClear()
     waitForConnectCalls = []
     mockRouter = buildMockRouter()
     miniappLauncher.configure({router: mockRouter.router})
@@ -155,5 +161,54 @@ describe("MiniappLauncher", () => {
 
   test("isRunning is false for an unconfigured / unknown package", () => {
     expect(miniappLauncher.isRunning("com.unknown")).toBe(false)
+  })
+
+  test("local autostart skips account apps without clearing their running flags and still starts Iris", async () => {
+    const accountApp = "com.example.account-only"
+    const iris = "com.openalma.mentra"
+    installedMiniapps = [
+      {packageName: accountApp, local: true},
+      {packageName: iris, local: true},
+      {packageName: "com.example.stopped", local: true},
+      {packageName: "com.example.native", local: false},
+    ]
+    runningStates.set(accountApp, true)
+    runningStates.set(iris, true)
+    runningStates.set("com.example.native", true)
+    const before = [...runningStates]
+    const shouldSkip = mock((packageName: string) => packageName === accountApp)
+
+    await miniappLauncher.autostartLocalMiniapps(shouldSkip)
+
+    expect(shouldSkip).toHaveBeenCalledWith(accountApp)
+    expect(mockRouter.spawnCalls.map(({packageName}) => packageName)).toEqual([iris])
+    expect(miniappLauncher.isRunning(iris)).toBe(true)
+    expect(miniappLauncher.isRunning(accountApp)).toBe(false)
+    expect([...runningStates]).toEqual(before)
+    expect(saveRunningState).not.toHaveBeenCalled()
+  })
+
+  test("autostart without a skip policy retains the existing account-app behavior", async () => {
+    const accountApp = "com.example.account-only"
+    installedMiniapps = [{packageName: accountApp, local: true}]
+    runningStates.set(accountApp, true)
+
+    await miniappLauncher.autostartLocalMiniapps()
+
+    expect(mockRouter.spawnCalls.map(({packageName}) => packageName)).toEqual([accountApp])
+    expect(runningStates.get(accountApp)).toBe(true)
+    expect(saveRunningState).not.toHaveBeenCalled()
+  })
+
+  test("an actual autostart failure still clears the failed app's running flag", async () => {
+    installedMiniapps = [{packageName: "com.example.missing", local: true}]
+    runningStates.set("com.example.missing", true)
+    activeVersion = ""
+
+    await miniappLauncher.autostartLocalMiniapps(() => false)
+
+    expect(saveRunningState).toHaveBeenCalledWith("com.example.missing", false)
+    expect(runningStates.get("com.example.missing")).toBe(false)
+    expect(mockRouter.spawnCalls).toEqual([])
   })
 })

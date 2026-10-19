@@ -1,5 +1,6 @@
 import {Platform} from "react-native"
 import {createMMKV} from "react-native-mmkv"
+import {engine} from "@mentra/engine"
 
 import {storage} from "@/utils/storage"
 import {createConsumerDeployment} from "./officialManifest"
@@ -91,7 +92,8 @@ it("atomically persists only the local consumer choice and restores its exact po
   const active = store.getActive()
   if (active.kind !== "consumer") throw new Error("Expected consumer selection")
   expect(active.localUserId).toMatch(/^local-/)
-  expect(save).toHaveBeenCalledTimes(1)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save.mock.calls.map(([key]) => key)).toEqual([SELECTION_KEY, "mentra.localMiniapp.userId"])
   expect(snapshot()[SELECTION_KEY]).toEqual({
     kind: "consumer",
     source: "embedded",
@@ -212,7 +214,7 @@ it.each(["activate", "returnToMentra", "clearSelection", "beginWorkspaceSelectio
 )
 
 it("rejects malformed local identity through the default MMKV restoration without writes", () => {
-  storage.save(SELECTION_KEY, {kind: "consumer", source: "embedded", localUserId: "local-invalid"})
+  storage.save(SELECTION_KEY, {kind: "consumer", source: "embedded", localUserId: " "})
   storage.save(`mentraos_localstorage_${LOCAL_ID}_${PACKAGE}_recovery`, "pending work")
   const before = snapshot()
   const save = jest.spyOn(storage, "save")
@@ -223,7 +225,7 @@ it("rejects malformed local identity through the default MMKV restoration withou
   expect(remove).not.toHaveBeenCalled()
 })
 
-it.each([undefined, null, "", " local-12345678-1234-4234-8234-123456789abc", "local-invalid", 42, {}])(
+it.each([undefined, null, "", " ", " local-12345678-1234-4234-8234-123456789abc", 42, {}])(
   "rejects malformed saved local identity %p without replacing or deleting data",
   (localUserId) => {
     const selection = {kind: "consumer", source: "embedded", localUserId}
@@ -236,3 +238,300 @@ it.each([undefined, null, "", " local-12345678-1234-4234-8234-123456789abc", "lo
     expect(save).not.toHaveBeenCalled()
   },
 )
+
+it.each(["core_account_with_underscores", "local-invalid"])(
+  "restores opaque adopted namespace %s without requiring a fresh UUID",
+  (localUserId) => {
+    storage.save(SELECTION_KEY, {kind: "consumer", source: "embedded", localUserId})
+    expect(new DeploymentStore().getActive()).toMatchObject({localUserId})
+    expect(snapshot()["mentra.localMiniapp.userId"]).toBe(localUserId)
+  },
+)
+
+describe("next-full-runtime local-mode request", () => {
+  const coreId = "core_account_with_arbitrary_underscores"
+  const irisPrefix = `mentraos_localstorage_${coreId}_com.openalma.mentra_`
+
+  function seedExistingData() {
+    storage.save(SELECTION_KEY, {kind: "consumer", source: "embedded"})
+    storage.save("mentra.localMiniapp.userId", coreId)
+    storage.save("mentra.account.userProfile", JSON.stringify({id: coreId}))
+    storage.save("mentra.account.accessToken", "fictional-access")
+    storage.save("mentra.account.refreshToken", "fictional-refresh")
+    storage.save("default_wearable", "fictional-glasses")
+    storage.save("device_address", "fictional-device")
+    storage.save("device_name", "fictional-pairing")
+    storage.save("onboarding_completed", true)
+    storage.save(
+      `${irisPrefix}openalma.connection-profile`,
+      JSON.stringify({
+        userId: "fictional-owner",
+        deviceSessionId: "fictional-phone",
+        baseUrl: "http://launcher.example",
+      }),
+    )
+    storage.save(
+      `${irisPrefix}openalma:gemini-session-v1`,
+      JSON.stringify({
+        version: 1,
+        scope: {userId: "fictional-owner", soulId: "fictional-soul", deviceSessionId: "fictional-phone"},
+        pendingImage: {blobKey: "pending-image"},
+        pendingTranscripts: [{text: "pending transcript"}],
+      }),
+    )
+    storage.save(`mentraos_blobmeta_${coreId}_com.openalma.mentra_pending-image`, {fileName: "photo.jpg", bytes: 42})
+    createMMKV({id: "mentra-cloud-v2"}).set("fictional-refresh", "credential")
+    createMMKV({id: "mentra-miniapp-installations"}).set("com.openalma.mentra", "installed")
+    mockDirectoryEntries = {
+      mentra_blobs: [{name: coreId, files: [{name: "photo.jpg", bytes: [0, 128, 255]}]}],
+      lmas: [{name: "com.openalma.mentra"}],
+    }
+  }
+
+  it("stages one choice without observers, runtime changes or data mutation; only a new store applies it", () => {
+    seedExistingData()
+    const store = new DeploymentStore()
+    const active = store.getActive()
+    const before = snapshot()
+    const directories = JSON.stringify(mockDirectoryEntries)
+    const listener = jest.fn()
+    store.subscribe(listener)
+    const save = jest.spyOn(storage, "save")
+    const remove = jest.spyOn(storage, "remove")
+    const configure = jest.spyOn(engine, "configure").mockClear()
+    const start = jest.spyOn(engine, "start").mockClear()
+    const stop = jest.spyOn(engine, "stop").mockClear()
+
+    store.requestLocalMode()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(snapshot()).toEqual({
+      ...before,
+      [SELECTION_KEY]: {kind: "consumer", source: "embedded", localUserId: coreId},
+    })
+    expect(store.getActive()).toBe(active)
+    expect(store.isResolved()).toBe(true)
+    expect(store.isLocalModePending()).toBe(true)
+    expect(listener).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(configure).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
+    expect(JSON.stringify(mockDirectoryEntries)).toBe(directories)
+    expect(createMMKV({id: "mentra-cloud-v2"}).getString("fictional-refresh")).toBe("credential")
+    expect(createMMKV({id: "mentra-miniapp-installations"}).getString("com.openalma.mentra")).toBe("installed")
+
+    // Activity/root remounts re-read the same singleton; they do not construct a new store.
+    const readRemountedProvider = () => ({active: store.getActive(), resolved: store.isResolved()})
+    expect(readRemountedProvider()).toEqual({active, resolved: true})
+    expect(readRemountedProvider().active).not.toHaveProperty("localUserId")
+    store.requestLocalMode()
+    expect(save).toHaveBeenCalledTimes(1)
+
+    storage.save("mentra.localMiniapp.userId", "late-cloud-account")
+    save.mockClear()
+    const restarted = new DeploymentStore()
+    expect(restarted.getActive()).toMatchObject({
+      localUserId: coreId,
+      manifest: {services: {coreUrl: null, runtimeUrl: null}},
+    })
+    expect(snapshot()).toEqual({
+      ...before,
+      [SELECTION_KEY]: {kind: "consumer", source: "embedded", localUserId: coreId},
+    })
+    expect(save.mock.calls).toEqual([["mentra.localMiniapp.userId", coreId]])
+    save.mockClear()
+    expect(new DeploymentStore().getActive()).toEqual(restarted.getActive())
+    expect(save).not.toHaveBeenCalled()
+    expect(store.getActive()).toBe(active)
+    expect(listener).not.toHaveBeenCalled()
+    expect(JSON.stringify(mockDirectoryEntries)).toBe(directories)
+  })
+
+  it.each(["activate", "returnToMentra", "clearSelection", "beginWorkspaceSelection"] as const)(
+    "prevents %s from overwriting a pending choice",
+    async (method) => {
+      seedExistingData()
+      const store = new DeploymentStore()
+      store.requestLocalMode()
+      const before = snapshot()
+      const listener = jest.fn()
+      store.subscribe(listener)
+      const save = jest.spyOn(storage, "save")
+      const remove = jest.spyOn(storage, "remove")
+      await expect(method === "activate" ? store.activate(workspace()) : store[method]()).rejects.toThrow(
+        "Local mode is saved",
+      )
+      expect(snapshot()).toEqual(before)
+      expect(save).not.toHaveBeenCalled()
+      expect(remove).not.toHaveBeenCalled()
+      expect(listener).not.toHaveBeenCalled()
+    },
+  )
+
+  it("does not let delayed consumer-session restoration overwrite the pending request", () => {
+    seedExistingData()
+    storage.remove(SELECTION_KEY)
+    const store = new DeploymentStore()
+    expect(store.isResolved()).toBe(false)
+    const active = store.getActive()
+    store.requestLocalMode()
+    const before = snapshot()
+    const save = jest.spyOn(storage, "save")
+    const listener = jest.fn()
+    store.subscribe(listener)
+    store.restoreConsumerSessionSelection()
+    expect(snapshot()).toEqual(before)
+    expect(save).not.toHaveBeenCalled()
+    expect(listener).not.toHaveBeenCalled()
+    expect(store.getActive()).toBe(active)
+    expect(store.isResolved()).toBe(false)
+  })
+
+  it.each(["activate", "returnToMentra", "clearSelection", "beginWorkspaceSelection"] as const)(
+    "publishes %s atomically before a persistence-queued local request can run",
+    async (method) => {
+      seedExistingData()
+      let store!: DeploymentStore
+      let queued = false
+      let staged: ReturnType<typeof snapshot> | undefined
+      let requestError: unknown
+      let activeAtRequest: ReturnType<DeploymentStore["getActive"]> | undefined
+      const order: string[] = []
+      const queueRequest = () => {
+        if (queued) return
+        queued = true
+        order.push("persisted")
+        queueMicrotask(() => {
+          activeAtRequest = store.getActive()
+          try {
+            store.requestLocalMode()
+            order.push("local requested")
+          } catch (error) {
+            requestError = error
+            order.push("local rejected")
+          }
+          staged = snapshot()
+        })
+      }
+      store = new DeploymentStore({
+        load: () => {
+          const loaded = storage.load(SELECTION_KEY)
+          return loaded.is_ok() ? loaded.value : null
+        },
+        save: (value) => {
+          storage.save(SELECTION_KEY, value)
+          queueRequest()
+        },
+        remove: () => {
+          storage.remove(SELECTION_KEY)
+          queueRequest()
+        },
+      })
+      const listener = jest.fn(() => {
+        order.push("published")
+      })
+      store.subscribe(listener)
+      const mutation = method === "activate" ? store.activate(workspace()) : store[method]()
+      await mutation
+      order.push("mutation completed")
+      const eligible = method === "clearSelection" || method === "returnToMentra"
+      expect(order).toEqual([
+        "persisted",
+        "published",
+        eligible ? "local requested" : "local rejected",
+        "mutation completed",
+      ])
+      expect(snapshot()).toEqual(staged)
+      expect(store.getActive()).toBe(activeAtRequest)
+      expect(store.isResolved()).toBe(method === "activate" || method === "returnToMentra")
+      expect(store.isSelectingWorkspace()).toBe(method === "beginWorkspaceSelection")
+      expect(store.isLocalModePending()).toBe(eligible)
+      expect(listener).toHaveBeenCalledTimes(1)
+      if (eligible) {
+        expect(requestError).toBeUndefined()
+        expect(staged?.[SELECTION_KEY]).toMatchObject({kind: "consumer", localUserId: coreId})
+        expect(store.getActive()).not.toHaveProperty("localUserId")
+      } else {
+        expect(requestError).toBeInstanceOf(Error)
+        expect((requestError as Error).message).toBe("Local mode is not available for this deployment")
+        if (method === "activate") {
+          expect(store.getActive().kind).toBe("workspace")
+          expect(staged?.[SELECTION_KEY]).toEqual(store.getActive())
+        } else expect(staged).not.toHaveProperty(SELECTION_KEY)
+      }
+    },
+  )
+
+  it.each(["activate", "clearSelection", "beginWorkspaceSelection"] as const)(
+    "rejects an already-started %s after delayed debug clearing completes and preserves the request",
+    async (method) => {
+      seedExistingData()
+      const store = new DeploymentStore()
+      const active = store.getActive()
+      const originalSetMany = jest.mocked(engine.settings.setManyLocal).getMockImplementation()!
+      const debug = {
+        cloud_core_url: "https://old-core.example",
+        cloud_runtime_url: "https://old-runtime.example",
+        cloud_url_deployment: "consumer",
+        ota_version_url: "https://old-ota.example/manifest.json",
+        cached_required_version: "0.0.1",
+      }
+      await originalSetMany(debug)
+      let release!: () => void
+      const write = jest
+        .spyOn(engine.settings, "setManyLocal")
+        .mockClear()
+        .mockImplementationOnce(
+          (values) =>
+            new Promise((resolve) => {
+              release = () => {
+                void Promise.resolve(originalSetMany(values)).then(resolve)
+              }
+            }),
+        )
+      const listener = jest.fn()
+      store.subscribe(listener)
+      const mutation = method === "activate" ? store.activate(workspace()) : store[method]()
+      expect(write).toHaveBeenCalledTimes(1)
+      store.requestLocalMode()
+      const saved = snapshot()
+      const rejected = expect(mutation).rejects.toThrow("Local mode is saved")
+      release()
+      await rejected
+      expect(snapshot()).toEqual(saved)
+      expect(Object.fromEntries(Object.keys(debug).map((key) => [key, engine.settings.get(key)]))).toEqual(debug)
+      expect(store.getActive()).toBe(active)
+      expect(store.isSelectingWorkspace()).toBe(false)
+      expect(listener).not.toHaveBeenCalled()
+      expect(write).toHaveBeenCalledTimes(2)
+      expect(write.mock.calls[1][0]).toEqual(debug)
+    },
+  )
+
+  it("rejects staging during an account reset and rejects resets after staging", () => {
+    seedExistingData()
+    const store = new DeploymentStore()
+    store.beginAccountReset()
+    const before = snapshot()
+    expect(() => store.requestLocalMode()).toThrow("Sign-out is still finishing")
+    expect(snapshot()).toEqual(before)
+    store.endAccountReset()
+    store.requestLocalMode()
+    expect(() => store.beginAccountReset()).toThrow("Local mode is saved")
+  })
+
+  it("rejects conflicting adoption evidence without changing selection, data or observers", () => {
+    seedExistingData()
+    storage.save("mentra.account.userProfile", JSON.stringify({id: "different-account"}))
+    const store = new DeploymentStore()
+    const before = snapshot()
+    const save = jest.spyOn(storage, "save")
+    const listener = jest.fn()
+    store.subscribe(listener)
+    expect(() => store.requestLocalMode()).toThrow("identities disagree")
+    expect(snapshot()).toEqual(before)
+    expect(save).not.toHaveBeenCalled()
+    expect(listener).not.toHaveBeenCalled()
+    expect(store.isLocalModePending()).toBe(false)
+  })
+})

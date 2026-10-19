@@ -94,7 +94,7 @@ export interface WorkspaceDeployment {
 export interface ConsumerDeployment {
   kind: "consumer"
   source: "embedded"
-  /** Fresh fork profile: storage namespace and account-free participation choice. */
+  /** Local profile: exact storage namespace and account-free participation choice. */
   localUserId?: string
   manifest: DeploymentManifest
 }

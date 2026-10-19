@@ -1071,6 +1071,8 @@ describe("runtime recovery initialization", () => {
   it("starts the full local engine without token providers or Core registry synchronization", async () => {
     const local = createConsumerDeployment("local-fictional")
     jest.mocked(deploymentStore.getActive).mockReturnValue(local)
+    storage.save("com.mentra.navigation_running", true)
+    storage.save("com.openalma.mentra_running", true)
     await manager.init()
     await manager.waitForMiniapps()
     const options = jest.mocked(engine.configure).mock.calls.at(-1)?.[0]
@@ -1081,6 +1083,15 @@ describe("runtime recovery initialization", () => {
     expect(localMiniappRuntime.initialize).toHaveBeenCalledTimes(1)
     expect(preinstalledMiniappSync.sync).not.toHaveBeenCalled()
     expect(manager.installBundledMiniapps).toHaveBeenCalledTimes(1)
+    const launcher = require("@mentra/engine-host-internal").miniappLauncher
+    const skip = jest.mocked(launcher.autostartLocalMiniapps).mock.calls.at(-1)?.[0] as (packageName: string) => boolean
+    expect(skip("com.mentra.navigation")).toBe(true)
+    expect(skip("com.mentra.ai")).toBe(true)
+    expect(skip("com.openalma.mentra")).toBe(false)
+    expect(skip("com.example.local")).toBe(false)
+    expect(storage.load("com.mentra.navigation_running").value).toBe(true)
+    expect(storage.load("com.openalma.mentra_running").value).toBe(true)
+    expect(saveLocalAppRunningState).not.toHaveBeenCalledWith("com.mentra.navigation", false)
   })
 
   it.each([false, true])(

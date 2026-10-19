@@ -3,7 +3,7 @@ import {Directory} from "expo-file-system"
 import {createMMKV} from "react-native-mmkv"
 
 import {storage} from "@/utils/storage"
-import {createFreshLocalUserId} from "./localIdentity"
+import {createFreshLocalUserId, resolveExistingLocalUserId} from "./localIdentity"
 
 let mockApplicationId = "com.mentra.mentra.openalma"
 let mockDirectoryEntries: Record<string, unknown[]> = {}
@@ -160,4 +160,110 @@ it("leaves stock Android and iOS unchanged", () => {
   mockApplicationId = "com.mentra.mentra.openalma"
   jest.replaceProperty(Platform, "OS", "ios")
   expect(createFreshLocalUserId()).toBeNull()
+})
+
+describe("existing namespace adoption", () => {
+  const coreId = "core_account_with_arbitrary_underscores"
+  const profileKey = (id: string) => `mentraos_localstorage_${id}_com.openalma.mentra_openalma.connection-profile`
+  const irisProfile = JSON.stringify({
+    userId: "fictional-owner",
+    deviceSessionId: "fictional-phone",
+    baseUrl: "http://launcher.example",
+  })
+
+  function rawSnapshot() {
+    const mmkv = createMMKV()
+    return Object.fromEntries(mmkv.getAllKeys().map((key) => [key, mmkv.getString(key)]))
+  }
+
+  it.each([false, true])("preserves an exact cached Core ID with account corroboration=%s", (withAccount) => {
+    storage.save("mentra.localMiniapp.userId", coreId)
+    storage.save(profileKey(coreId), irisProfile)
+    if (withAccount) storage.save("mentra.account.userProfile", JSON.stringify({id: coreId}))
+    const before = rawSnapshot()
+    const save = jest.spyOn(storage, "save")
+    const remove = jest.spyOn(storage, "remove")
+    expect(resolveExistingLocalUserId()).toBe(coreId)
+    expect(rawSnapshot()).toEqual(before)
+    expect(save).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])(
+    "recovers a missing cache from one exact Iris key with account corroboration=%s",
+    (withAccount) => {
+      storage.save(profileKey(coreId), irisProfile)
+      if (withAccount) storage.save("mentra.account.userProfile", JSON.stringify({id: coreId}))
+      const before = rawSnapshot()
+      expect(resolveExistingLocalUserId()).toBe(coreId)
+      expect(rawSnapshot()).toEqual(before)
+    },
+  )
+
+  it("uses a matching current cache and account to disambiguate an older unrelated Iris profile", () => {
+    storage.save("mentra.localMiniapp.userId", coreId)
+    storage.save("mentra.account.userProfile", JSON.stringify({id: coreId}))
+    storage.save(profileKey(coreId), irisProfile)
+    storage.save(profileKey("previous_account"), irisProfile)
+    const before = rawSnapshot()
+    expect(resolveExistingLocalUserId()).toBe(coreId)
+    expect(rawSnapshot()).toEqual(before)
+  })
+
+  it.each([
+    [
+      "cached/account disagreement",
+      {"mentra.localMiniapp.userId": coreId, "mentra.account.userProfile": JSON.stringify({id: "other-account"})},
+    ],
+    ["cached/Iris disagreement", {"mentra.localMiniapp.userId": coreId, [profileKey("other-account")]: irisProfile}],
+    [
+      "missing cache with multiple profiles",
+      {[profileKey(coreId)]: irisProfile, [profileKey("other-account")]: irisProfile},
+    ],
+    ["account profile alone", {"mentra.account.userProfile": JSON.stringify({id: coreId})}],
+    ["lookalike suffix", {[`${profileKey(coreId)}:backup`]: irisProfile}],
+    ["lookalike prefix", {[`backup_${profileKey(coreId)}`]: irisProfile}],
+    ["empty namespace", {[profileKey("")]: irisProfile}],
+    ["blank cache despite usable Iris", {"mentra.localMiniapp.userId": "", [profileKey(coreId)]: irisProfile}],
+    ["whitespace cache", {"mentra.localMiniapp.userId": ` ${coreId}`}],
+    ["null cache", {"mentra.localMiniapp.userId": null}],
+    ["numeric cache", {"mentra.localMiniapp.userId": 42}],
+    ["malformed inner account JSON", {"mentra.localMiniapp.userId": coreId, "mentra.account.userProfile": "not-json"}],
+    [
+      "account ID absent",
+      {
+        "mentra.localMiniapp.userId": coreId,
+        "mentra.account.userProfile": JSON.stringify({email: "fictional@example.com"}),
+      },
+    ],
+    [
+      "numeric account ID",
+      {"mentra.localMiniapp.userId": coreId, "mentra.account.userProfile": JSON.stringify({id: 42})},
+    ],
+    [
+      "blank account ID",
+      {"mentra.localMiniapp.userId": coreId, "mentra.account.userProfile": JSON.stringify({id: " "})},
+    ],
+    ["blob metadata only", {[`mentraos_blobmeta_${coreId}_com.openalma.mentra_image`]: {fileName: "photo.jpg"}}],
+  ])("rejects %s without writes or deleting evidence", (_name, evidence) => {
+    for (const [key, value] of Object.entries(evidence)) storage.save(key, value)
+    const before = rawSnapshot()
+    const save = jest.spyOn(storage, "save")
+    const remove = jest.spyOn(storage, "remove")
+    expect(() => resolveExistingLocalUserId()).toThrow(/Nothing was changed/)
+    expect(rawSnapshot()).toEqual(before)
+    expect(save).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it.each(["mentra.localMiniapp.userId", "mentra.account.userProfile"])(
+    "does not ignore unreadable outer JSON at %s",
+    (key) => {
+      storage.save(profileKey(coreId), irisProfile)
+      createMMKV().set(key, "not-json")
+      const before = rawSnapshot()
+      expect(() => resolveExistingLocalUserId()).toThrow(/unreadable/)
+      expect(rawSnapshot()).toEqual(before)
+    },
+  )
 })

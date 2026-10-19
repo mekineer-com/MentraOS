@@ -8,6 +8,7 @@ const mockReplaceAll = jest.fn()
 const mockGoHome = jest.fn()
 const mockFetchMinimumClientVersion = jest.fn()
 const mockResolvedEndpoints = jest.fn()
+let mockAuthLoading = false
 const mockDeployment = {
   kind: "consumer",
   localUserId: "local-fictional-device",
@@ -20,6 +21,7 @@ const mockDeployment = {
 jest.mock("expo-router", () => ({useRootNavigationState: () => ({key: "root"})}))
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => {
+    if (mockAuthLoading) return {user: null, session: null, loading: true}
     const user = {id: mockDeployment.localUserId, name: "On this device", provider: "local"}
     return {user, session: {user}, loading: false}
   },
@@ -65,6 +67,12 @@ jest.mock("@mentra/engine", () => ({
 jest.mock("@/i18n", () => ({translate: (key: string) => key}))
 jest.mock("@/components/brands/MentraLogoStandalone", () => ({MentraLogoStandalone: () => null}))
 jest.mock("@/components/splash/SplashVideo", () => ({SplashVideo: () => null}))
+jest.mock("@/components/settings/LocalModeButton", () => ({
+  LocalModeButton: () => {
+    const {Text} = require("react-native")
+    return <Text testID="local-mode-action">Local mode action</Text>
+  },
+}))
 jest.mock("@/components/ignite", () => {
   const {Text, View, Pressable} = require("react-native")
   return {
@@ -84,6 +92,7 @@ const originalVersion = process.env.EXPO_PUBLIC_MENTRAOS_VERSION
 beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
+  mockAuthLoading = false
   process.env.EXPO_PUBLIC_MENTRAOS_VERSION = "3.2.1"
   mockInit.mockResolvedValue(undefined)
   mockResolvedEndpoints.mockReturnValue({runtime: "https://runtime.example.invalid"})
@@ -110,6 +119,20 @@ it("starts Mantle and follows normal onboarding for a local user without a token
   expect(mockResolvedEndpoints).not.toHaveBeenCalled()
 })
 
+it("keeps the local-mode action mounted while account restoration never finishes and has no user", async () => {
+  mockAuthLoading = true
+  const view = render(<InitScreen />)
+  await act(async () => { jest.advanceTimersByTime(60_000) })
+  view.rerender(<InitScreen />)
+
+  expect(view.getByTestId("local-mode-action")).toBeTruthy()
+  expect(mockInit).not.toHaveBeenCalled()
+  expect(mockFetchMinimumClientVersion).not.toHaveBeenCalled()
+  expect(mockResolvedEndpoints).not.toHaveBeenCalled()
+  expect(mockReplace).not.toHaveBeenCalled()
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+})
+
 it("retries a failed local startup through Mantle, not the Mentra version endpoint", async () => {
   const failure = new Error("Fictional local startup failure")
   const errorLog = jest.spyOn(console, "error").mockImplementation(() => {})
@@ -119,6 +142,7 @@ it("retries a failed local startup through Mantle, not the Mentra version endpoi
   expect(mockInit).toHaveBeenCalledTimes(1)
   expect(errorLog).toHaveBeenCalledWith("Local startup failed:", failure)
   expect(screen.getByText("Unable to start the app")).toBeTruthy()
+  expect(screen.getByTestId("local-mode-action")).toBeTruthy()
   expect(screen.getByText("The app could not start on this device. Try again.")).toBeTruthy()
   expect(screen.queryByText("versionCheck:connectionErrorDescription")).toBeNull()
   expect(mockReplace).not.toHaveBeenCalled()

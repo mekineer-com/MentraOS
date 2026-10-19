@@ -16,10 +16,19 @@ Fresh Android OpenAlma installs persist a consumer `localUserId` alongside the
 selection. This is a storage namespace and the sole account-participation choice,
 not a cloud credential. Local defaults keep OTA, local apps and QR installation,
 but disable Mentra cloud services; `localOnly` prevents even lazy construction.
-The manifest's account auth mode is not proof of participation. Existing account,
-workspace or historical app data is never adopted into a new local namespace.
-Account switching from an established local profile is not implemented. Existing
-account sign-out/reset behavior remains unchanged.
+The manifest's account auth mode is not proof of participation. Historical data
+is never automatically adopted into a new namespace. An Android OpenAlma consumer
+can explicitly choose "Use without Mentra account" from Settings, startup or
+login. This saves the corroborated existing namespace for the next full runtime
+restart without changing or stopping the current session. A warm Activity/root
+remount does not apply it. Ambiguous identity evidence is rejected without writes.
+
+Cold local startup pins the cache to the saved scope and ignores dormant account
+credentials. This is not account deletion or confirmed remote sign-out. Pairing,
+settings, installed apps and Iris recovery data are retained; account-only apps
+are skipped during restoration without clearing their saved running flags.
+Returning from local mode to an account is not implemented. Ordinary account
+sign-out/reset remains destructive, and is excluded while a local choice is pending.
 
 `debugOverrides.ts` resolves the selected manifest with the active Core/Runtime
 overrides. `cloudClient.ts` adapts that effective manifest for the engine. Login's

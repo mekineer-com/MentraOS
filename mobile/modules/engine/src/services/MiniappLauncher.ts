@@ -335,13 +335,14 @@ class MiniappLauncher {
    * dropped just because glasses are momentarily disconnected at boot — it
    * resumes when they reconnect, same as mid-session.
    */
-  async autostartLocalMiniapps(): Promise<void> {
+  async autostartLocalMiniapps(shouldSkip?: (packageName: string) => boolean): Promise<void> {
     const apps = await appRegistry.getInstalledMiniapps()
     for (const app of apps) {
       // Only phone-hosted miniapps have a JSContext to re-spawn. Offline
       // built-ins (`local:false, offline:true`) restore their native running
       // state elsewhere and have no bundle to launch.
       if (!app.local) continue
+      if (shouldSkip?.(app.packageName)) continue
       if (!getLocalAppRunningState(app.packageName)) continue
       if (this.isRunning(app.packageName)) continue
       try {
