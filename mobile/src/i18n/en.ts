@@ -1267,6 +1267,7 @@ const en = {
     onMessage: "Continuing the call.",
   },
   common: {
+    unsupportedLink: "This link isn't supported.",
     miniappUiUnavailable: "This miniapp has no page to display. You can minimize or close it.",
     ok: "OK",
     no: "No",

@@ -9,6 +9,7 @@ const mockGoHome = jest.fn()
 const mockFetchMinimumClientVersion = jest.fn()
 const mockResolvedEndpoints = jest.fn()
 let mockAuthLoading = false
+let mockOnboardingDone = false
 const mockDeployment = {
   kind: "consumer",
   localUserId: "local-fictional-device",
@@ -60,7 +61,7 @@ jest.mock("@mentra/engine", () => ({
       (key) => [key, {key}],
     ),
   ),
-  engine: {settings: {get: () => false}},
+  engine: {settings: {get: (key: string) => key === "onboarding_completed" && mockOnboardingDone}},
   useSetting: () => [false, jest.fn()],
   BgTimer: {setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay)},
 }))
@@ -93,6 +94,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
   mockAuthLoading = false
+  mockOnboardingDone = false
   process.env.EXPO_PUBLIC_MENTRAOS_VERSION = "3.2.1"
   mockInit.mockResolvedValue(undefined)
   mockResolvedEndpoints.mockReturnValue({runtime: "https://runtime.example.invalid"})
@@ -105,16 +107,22 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_MENTRAOS_VERSION = originalVersion
 })
 
-it("starts Mantle and follows normal onboarding for a local user without a token", async () => {
+it.each([false, true])("starts Mantle and follows local startup without a token (onboarded=%s)", async onboarded => {
+  mockOnboardingDone = onboarded
   render(<InitScreen />)
   await act(async () => {})
   expect(mockInit).toHaveBeenCalledTimes(1)
 
   await act(async () => jest.advanceTimersByTime(300))
 
-  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome", {transition: "fade"})
+  if (onboarded) {
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockGoHome).toHaveBeenCalledWith({transition: "none"})
+  } else {
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome", {transition: "fade"})
+    expect(mockGoHome).not.toHaveBeenCalled()
+  }
   expect(mockReplaceAll).not.toHaveBeenCalled()
-  expect(mockGoHome).not.toHaveBeenCalled()
   expect(mockFetchMinimumClientVersion).not.toHaveBeenCalled()
   expect(mockResolvedEndpoints).not.toHaveBeenCalled()
 })

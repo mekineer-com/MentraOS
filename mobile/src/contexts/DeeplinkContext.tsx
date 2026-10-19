@@ -8,6 +8,8 @@ import mentraAuth from "@/utils/auth/authClient"
 import {deploymentStore, isLocalConsumer} from "@/services/deployment"
 import {BgTimer, glassesMicProbe, parseMicProbeParams} from "@mentra/engine"
 import {useNavigationStore} from "@/stores/navigation"
+import {translate} from "@/i18n"
+import showAlert from "@/utils/AlertUtils"
 
 /**
  * adb / zsh often backslash-escapes `&` in a custom-scheme URL. That turns
@@ -483,9 +485,9 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     },
     fallbackHandler: (url: string) => {
       console.warn("Fallback handler called for URL:", url)
-      setTimeout(() => {
-        nav.replaceAll("/auth/start")
-      }, 100)
+      showAlert(translate("common:notAvailable"), translate("common:unsupportedLink"), [
+        {text: translate("common:ok")},
+      ])
     },
   }
 
@@ -583,6 +585,14 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       }
       lastProcessed.current = {url, time: now}
 
+      const parsedUrl = new URL(url.startsWith("/") ? "https://apps.mentra.glass" + url : url)
+      const matchedRoute = findMatchingRoute(parsedUrl)
+      if (!matchedRoute) {
+        console.warn("No matching route found for URL:", url)
+        config.fallbackHandler?.(url)
+        return
+      }
+
       // For initial URLs (cold start), set the pending route BEFORE the delay.
       // This prevents a race condition where index.tsx init completes during the
       // delay and calls navigateToDestination() before the pending route is set,
@@ -601,15 +611,6 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       // small hack since some sources strip the host and we want to put the url into URL object here
       if (url.startsWith("/")) {
         url = "https://apps.mentra.glass" + url
-      }
-
-      const parsedUrl = new URL(url)
-      const matchedRoute = findMatchingRoute(parsedUrl)
-
-      if (!matchedRoute) {
-        console.warn("No matching route found for URL:", url)
-        config.fallbackHandler?.(url)
-        return
       }
 
       const authed = await config.authCheckHandler()

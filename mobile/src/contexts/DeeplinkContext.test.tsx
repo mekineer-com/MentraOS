@@ -10,6 +10,7 @@ const mockReplace = jest.fn()
 const mockPush = jest.fn()
 const mockCompleteOAuthHandoff = jest.fn()
 const mockCompleteSignupVerification = jest.fn()
+const mockShowAlert = jest.fn()
 let mockPendingRoute: string | null = null
 let mockLocalProfile = false
 
@@ -23,6 +24,8 @@ jest.mock("expo-linking", () => ({
   getInitialURL: jest.fn(async () => null),
 }))
 jest.mock("expo-web-browser", () => ({dismissBrowser: jest.fn()}))
+jest.mock("@/i18n", () => ({translate: (key: string) => key}))
+jest.mock("@/utils/AlertUtils", () => ({__esModule: true, default: (...args: unknown[]) => mockShowAlert(...args)}))
 jest.mock("@mentra/engine", () => ({
   BgTimer: {setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay)},
 }))
@@ -68,9 +71,47 @@ beforeEach(() => {
   mockPendingRoute = null
   mockLocalProfile = false
   jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
+  ;(mentraAuth.getSession as jest.Mock).mockResolvedValue({is_error: () => false, value: {token: undefined}})
 })
 
 afterEach(() => jest.useRealTimers())
+
+it.each(["local", "signed-in", "signed-out"])("leaves %s users in place for an unknown link", async mode => {
+  mockLocalProfile = mode === "local"
+  ;(mentraAuth.getSession as jest.Mock).mockResolvedValue({
+    is_error: () => false, value: {token: mode === "signed-in" ? "fictional-token" : undefined},
+  })
+  mockPendingRoute = "com.mentra://settings"
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    await processUrl("com.mentra://unsupported-feature")
+    await jest.runAllTimersAsync()
+  })
+  expect(mockShowAlert).toHaveBeenCalledWith("common:notAvailable", "common:unsupportedLink", [{text: "common:ok"}])
+  expect(mockPendingRoute).toBe("com.mentra://settings")
+  expect(mentraAuth.getSession).not.toHaveBeenCalled()
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  expect(mockReplace).not.toHaveBeenCalled()
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it.each(["com.mentra://unsupported-feature", "/unsupported-feature", "not a URL"])(
+  "does not queue an unsupported initial link (%s)", async url => {
+    mockLocalProfile = true
+    jest.mocked(Linking.getInitialURL).mockResolvedValue(url)
+    render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await jest.runAllTimersAsync() })
+    expect(mockPendingRoute).toBeNull()
+    expect(mockShowAlert).toHaveBeenCalledTimes(1)
+    expect(mentraAuth.getSession).not.toHaveBeenCalled()
+    expect(mockReplaceAll).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockPush).not.toHaveBeenCalled()
+    await act(async () => { await processUrl(url) })
+    expect(mockShowAlert).toHaveBeenCalledTimes(1)
+  },
+)
 
 it("does not restore an account or exchange auth links for a local profile", async () => {
   mockLocalProfile = true
