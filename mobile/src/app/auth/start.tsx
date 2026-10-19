@@ -14,15 +14,15 @@ import {mapAuthError} from "@/utils/auth/authErrors"
 import AppleIcon from "assets/icons/component/AppleIcon"
 import GoogleIcon from "assets/icons/component/GoogleIcon"
 import {MentraLogoStandalone} from "@/components/brands/MentraLogoStandalone"
-import {useDeployment} from "@/services/deployment"
+import {isLocalConsumer, useDeployment} from "@/services/deployment"
 import {LocalModeButton} from "@/components/settings/LocalModeButton"
 
 export default function LoginScreen() {
-  const {push, setAnimation} = useNavigationStore.getState()
+  const {push, setAnimation, setPendingRoute, replaceAll} = useNavigationStore.getState()
   const [isChina] = useSetting(SETTINGS.china_deployment.key)
   const {authError} = useLocalSearchParams<{authError?: string}>()
   const {theme} = useAppTheme()
-  const {store} = useDeployment()
+  const {store, activeDeployment} = useDeployment()
 
   focusEffectPreventBack()
 
@@ -142,6 +142,16 @@ export default function LoginScreen() {
 
         <Text className="text-[11px] text-muted-foreground text-center mt-2">{translate("login:termsText")}</Text>
         <LocalModeButton />
+        {isLocalConsumer(activeDeployment) && (
+          <Button
+            preset="secondary"
+            text={translate("common:cancel")}
+            onPress={() => {
+              setPendingRoute(null)
+              replaceAll("/")
+            }}
+          />
+        )}
 
         <View className="flex-row items-center my-6">
           <View className="flex-1 h-px bg-border" />
