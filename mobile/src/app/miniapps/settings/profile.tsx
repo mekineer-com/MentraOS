@@ -217,15 +217,6 @@ export default function ProfileSettingsPage() {
 
   const {theme, themed} = useAppTheme()
 
-  if (user?.provider === "local") {
-    return (
-      <Screen preset="fixed">
-        <Header title={translate("profileSettings:title")} leftIcon="chevron-left" onLeftPress={goBack} />
-        <Text text="No Mentra account is connected. This profile is stored on this device." />
-      </Screen>
-    )
-  }
-
   return (
     <Screen preset="fixed">
       <Header title={translate("profileSettings:title")} leftIcon="chevron-left" onLeftPress={goBack} />

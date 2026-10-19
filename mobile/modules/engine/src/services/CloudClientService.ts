@@ -395,6 +395,7 @@ function stopLc3FrameSizeWatcher(): void {
 }
 
 function construct(): void {
+  // Account-free construction/init/reconnect guards adapted from audreyt/easy2see (8df322c).
   if (getConfigValues().localOnly) {
     throw new Error("cloudClient: this deployment is local-only; the cloud client is never constructed")
   }

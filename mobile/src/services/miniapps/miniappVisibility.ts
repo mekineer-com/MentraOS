@@ -1,20 +1,26 @@
 import {SETTINGS, engine} from "@mentra/engine"
 import {appRegistry} from "@mentra/engine-host-internal"
 
-import {mentraCallPackageName, shouldHideMiniapp as shouldHideByPolicy} from "@/constants/miniapps"
+import {
+  feedbackPackageName,
+  mentraAiPackageName,
+  mentraCallPackageName,
+  navigationPackageName,
+  shouldHideMiniapp as shouldHideByPolicy,
+} from "@/constants/miniapps"
 import {deploymentStore} from "@/services/deployment/store"
 import {isLocalConsumer, type ActiveDeployment} from "@/services/deployment/types"
 
 // These shipped bundles require Mentra authentication. This is not an allowlist:
 // local apps installed by QR (including Iris) remain eligible.
 const ACCOUNT_MINIAPPS = [
-  "com.mentra.ai",
+  mentraAiPackageName,
   "com.mentra.merge",
   "com.mentra.notes",
   "com.mentra.translation",
-  "com.mentra.navigation",
-  "com.mentra.call",
-  "com.mentra.feedback",
+  navigationPackageName,
+  mentraCallPackageName,
+  feedbackPackageName,
 ]
 
 export function isDeploymentManagedCall(deployment: ActiveDeployment = deploymentStore.getActive()): boolean {

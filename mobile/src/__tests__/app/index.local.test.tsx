@@ -118,6 +118,9 @@ it("retries a failed local startup through Mantle, not the Mentra version endpoi
   await act(async () => {})
   expect(mockInit).toHaveBeenCalledTimes(1)
   expect(errorLog).toHaveBeenCalledWith("Local startup failed:", failure)
+  expect(screen.getByText("Unable to start the app")).toBeTruthy()
+  expect(screen.getByText("The app could not start on this device. Try again.")).toBeTruthy()
+  expect(screen.queryByText("versionCheck:connectionErrorDescription")).toBeNull()
   expect(mockReplace).not.toHaveBeenCalled()
 
   await act(async () => {

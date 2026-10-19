@@ -293,6 +293,14 @@ export default function InitScreen() {
   const getStatusConfig = (): StatusConfig => {
     switch (state) {
       case "connection":
+        if (isLocalConsumer(activeDeployment)) {
+          return {
+            icon: "alert-circle",
+            iconColor: theme.colors.destructive,
+            title: "Unable to start the app",
+            description: "The app could not start on this device. Try again.",
+          }
+        }
         return {
           icon: "wifi-off",
           iconColor: theme.colors.destructive,
