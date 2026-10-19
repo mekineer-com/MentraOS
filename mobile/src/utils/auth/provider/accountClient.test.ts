@@ -63,28 +63,25 @@ describe("AccountAuthProvider deletion exclusion", () => {
     jest.restoreAllMocks()
   })
 
-  it.each(["request", "confirm"] as const)(
-    "blocks %s before auth/network work when local mode is pending",
-    async (method) => {
-      deploymentStore.requestLocalMode()
-      const before = snapshot()
-      const end = jest.spyOn(deploymentStore, "endAccountReset")
-      const result = await invoke(method)
-      expect(result.is_error()).toBe(true)
-      if (result.is_error()) expect(result.error.message).toContain("Local mode is saved")
-      expect(fetchMock).not.toHaveBeenCalled()
-      expect(listener).not.toHaveBeenCalled()
-      expect(end).not.toHaveBeenCalled()
-      expect(snapshot()).toEqual(before)
-    },
-  )
+  it("blocks the deletion request before auth/network work when local mode is pending", async () => {
+    deploymentStore.requestLocalMode()
+    const before = snapshot()
+    const end = jest.spyOn(deploymentStore, "endAccountReset")
+    const result = await invoke("request")
+    expect(result.is_error()).toBe(true)
+    if (result.is_error()) expect(result.error.message).toContain("Local mode is saved")
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(listener).not.toHaveBeenCalled()
+    expect(end).not.toHaveBeenCalled()
+    expect(snapshot()).toEqual(before)
+  })
 
   it.each([
     ["request", "access"],
     ["request", "deletion"],
     ["confirm", "access"],
     ["confirm", "deletion"],
-  ] as const)("excludes local scheduling throughout %s %s work and preserves normal success", async (method, phase) => {
+  ] as const)("preserves normal %s success during deferred %s work", async (method, phase) => {
     let release!: (value: ReturnType<typeof response>) => void
     const held = new Promise<ReturnType<typeof response>>((resolve) => {
       release = resolve
@@ -97,7 +94,9 @@ describe("AccountAuthProvider deletion exclusion", () => {
     const result = invoke(method)
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(fetchMock).toHaveBeenCalledTimes(phase === "access" ? 1 : 2)
-    expect(() => deploymentStore.requestLocalMode()).toThrow("Sign-out is still finishing")
+    if (method === "request") {
+      expect(() => deploymentStore.requestLocalMode()).toThrow("Sign-out is still finishing")
+    }
     release(response(method === "request" ? 202 : 200))
     expect((await result).is_ok()).toBe(true)
     expect(fetchMock.mock.calls[1]).toEqual([
@@ -125,7 +124,7 @@ describe("AccountAuthProvider deletion exclusion", () => {
     ["confirm", "access"],
     ["confirm", "network"],
     ["confirm", "rejected"],
-  ] as const)("releases %s exclusion after %s failure without clearing account state", async (method, failure) => {
+  ] as const)("preserves account state and permits local scheduling after %s %s failure", async (method, failure) => {
     if (failure === "access") fetchMock.mockRejectedValueOnce(new Error("offline"))
     else {
       fetchMock.mockResolvedValueOnce(response())

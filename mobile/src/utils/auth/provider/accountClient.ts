@@ -435,23 +435,19 @@ export class AccountAuthProvider extends AuthClient {
     })
   }
 
+  // The confirmation screen holds the reset reservation through this call and local cleanup.
   public confirmAccountDeletion(code: string): AsyncResult<void, Error> {
     return Res.try_async(async () => {
-      deploymentStore.beginAccountReset()
-      try {
-        const access = await this.ensureFreshAccess()
-        const res = await fetch(core("/api/account/delete/confirm"), {
-          method: "POST",
-          headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
-          body: JSON.stringify({code}),
-        })
-        if (!res.ok) await throwApiError(res)
-        // The account is gone; the server revoked every session already.
-        clearTokens()
-        authState.emit("SIGNED_OUT", {token: undefined})
-      } finally {
-        deploymentStore.endAccountReset()
-      }
+      const access = await this.ensureFreshAccess()
+      const res = await fetch(core("/api/account/delete/confirm"), {
+        method: "POST",
+        headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
+        body: JSON.stringify({code}),
+      })
+      if (!res.ok) await throwApiError(res)
+      // The account is gone; the server revoked every session already.
+      clearTokens()
+      authState.emit("SIGNED_OUT", {token: undefined})
     })
   }
 
