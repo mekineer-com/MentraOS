@@ -1,5 +1,7 @@
 import {act, fireEvent, render} from "@testing-library/react-native"
 import * as Linking from "expo-linking"
+import {AppState} from "react-native"
+import mentraAuth from "@/utils/auth/authClient"
 
 import InitScreen from "@/app/index"
 import {DeeplinkProvider} from "@/contexts/DeeplinkContext"
@@ -112,6 +114,7 @@ jest.mock("@/components/ignite", () => {
 })
 
 const originalVersion = process.env.EXPO_PUBLIC_MENTRAOS_VERSION
+const originalAppState = AppState.currentState
 beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
@@ -129,6 +132,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  AppState.currentState = originalAppState
   jest.restoreAllMocks()
   jest.useRealTimers()
   if (originalVersion === undefined) delete process.env.EXPO_PUBLIC_MENTRAOS_VERSION
@@ -242,6 +246,63 @@ it("does not replay into a screen that left Home before discovery finished", asy
   await act(async () => {})
   expect(mockPush).toHaveBeenCalledTimes(1)
   expect(mockPendingRoute).toBeNull()
+})
+
+it.each([[true, false], [false, false], [true, true], [false, true]])(
+  "does not navigate after leaving Home during auth (authenticated=%s, unmount=%s)", async (authenticated, unmount) => {
+    mockDeployment.localUserId = undefined
+    mockPathname = "/home"
+    jest.mocked(Linking.getInitialURL).mockResolvedValue("com.mentra://apps/com.fictional.reader/settings")
+    let authenticate!: (value: unknown) => void
+    jest.mocked(mentraAuth.getSession).mockReturnValue(new Promise(resolve => { authenticate = resolve }) as never)
+    const tree = render(<DeeplinkProvider><></></DeeplinkProvider>)
+    await act(async () => {})
+    expect(mentraAuth.getSession).toHaveBeenCalledTimes(1)
+    if (unmount) tree.unmount()
+    else {
+      mockPathname = "/settings"
+      tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+    }
+    await act(async () => {
+      authenticate({is_error: () => false, value: authenticated ? {token: "fictional-token"} : null})
+      await jest.advanceTimersByTimeAsync(1000)
+    })
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
+  },
+)
+
+it("cancels a delayed login redirect when the user leaves Home", async () => {
+  mockDeployment.localUserId = undefined
+  mockPathname = "/home"
+  jest.mocked(mentraAuth.getSession).mockResolvedValue({is_error: () => false, value: null} as never)
+  jest.mocked(Linking.getInitialURL).mockResolvedValue("com.mentra://apps/com.fictional.reader/settings")
+  const tree = render(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => {})
+  mockPathname = "/settings"
+  tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(100) })
+  expect(mockReplace).not.toHaveBeenCalled()
+})
+
+it.each([false, true])("respects Home replay lifetime while waiting for the foreground (leave=%s)", async leave => {
+  mockPathname = "/home"
+  AppState.currentState = "background"
+  let foreground!: (state: string) => void
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+    foreground = listener
+    return {remove: jest.fn()}
+  })
+  jest.mocked(Linking.getInitialURL).mockResolvedValue("com.mentra://applet/local?packageName=com.fictional.reader")
+  const tree = render(<DeeplinkProvider><></></DeeplinkProvider>)
+  await act(async () => {})
+  expect(foreground).toBeDefined()
+  if (leave) {
+    mockPathname = "/settings"
+    tree.rerender(<DeeplinkProvider><></></DeeplinkProvider>)
+  }
+  await act(async () => { foreground("active") })
+  expect(mockPush).toHaveBeenCalledTimes(leave ? 0 : 1)
 })
 
 it.each(["fast", "blur", "unmount"])("does not overwrite a public link after %s startup", async mode => {

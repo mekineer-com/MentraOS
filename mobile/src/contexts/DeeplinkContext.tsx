@@ -36,7 +36,7 @@ const waitForActive = (): Promise<void> => {
 
 export interface DeepLinkRoute {
   pattern: string
-  handler: (url: string, params: Record<string, string>) => void | Promise<void>
+  handler: (url: string, params: Record<string, string>, isCurrent?: () => boolean) => void | Promise<void>
   requiresAuth?: boolean
 }
 
@@ -161,7 +161,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
 
   {
     pattern: "/applet/local",
-    handler: async (url: string, params: Record<string, string>) => {
+    handler: async (url: string, params: Record<string, string>, isCurrent?: () => boolean) => {
       const nav = useNavigationStore.getState()
       const routeParams = new URLSearchParams()
       for (const key of ["packageName", "appName", "version", "devUrl", "iconUrl", "devPort"]) {
@@ -170,6 +170,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
       }
 
       await waitForActive()
+      if (isCurrent && !isCurrent()) return
       nav.push(`/applet/local?${routeParams.toString()}` as any)
     },
     requiresAuth: true,
@@ -456,7 +457,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
 ]
 
 interface DeeplinkContextType {
-  processUrl: (url: string, initial?: boolean, replayPending?: boolean) => Promise<void>
+  processUrl: (url: string, initial?: boolean, replayPending?: boolean, isCurrent?: () => boolean) => Promise<void>
   waitForInitialUrl: () => Promise<void>
 }
 
@@ -529,7 +530,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       const pending = nav.getPendingRoute()
       if (!pending) return
       const parsed = new URL(pending.startsWith("/") ? "https://apps.mentra.glass" + pending : pending)
-      if (findMatchingRoute(parsed)?.requiresAuth) void processUrl(pending, false, true)
+      if (findMatchingRoute(parsed)?.requiresAuth) void processUrl(pending, false, true, () => active)
     })
     return () => { active = false }
   }, [pathname])
@@ -588,7 +589,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     return params
   }
 
-  const processUrl = async (url: string, initial: boolean = false, replayPending = false) => {
+  const processUrl = async (url: string, initial: boolean = false, replayPending = false, isCurrent?: () => boolean) => {
     let claimedUrl: string | null = null
     try {
       url = sanitizeDeeplinkUrl(url)
@@ -625,18 +626,17 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
         deferredUrl.current = url
         nav.setPendingRoute(url)
         // Protected screens need initialized app state, not just authentication.
-        // InitScreen replays them after Mantle finishes; OAuth callbacks still run here.
+        // Home replays them after startup/onboarding; OAuth callbacks still run here.
         if (matchedRoute.requiresAuth) return
         await new Promise((resolve) => setTimeout(resolve, 1000))
-        // If index.tsx already consumed and re-processed the pending route
-        // during the delay, don't double-process it
+        // Respect cancellation or another consumer during the public-link delay.
         if (nav.getPendingRoute() !== url) {
           console.log("DEEPLINK: Pending route was consumed during delay, skipping")
           return
         }
       }
 
-      // Only startup's explicit pending-route consumer may bypass deduplication.
+      // Only an explicit pending-route consumer may bypass deduplication.
       // Claim before the asynchronous auth check so concurrent events cannot run it.
       if (processingUrls.current.has(url)) return
       processingUrls.current.add(url)
@@ -650,6 +650,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       }
 
       const authed = await config.authCheckHandler()
+      if (isCurrent && !isCurrent()) return
       const accountSettings = ["profile", "change-password", "data-export"]
       if (
         isLocalConsumer(deploymentStore.getActive()) &&
@@ -668,6 +669,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
         deferredUrl.current = claimedUrl
         nav.setPendingRoute(claimedUrl)
         setTimeout(() => {
+          if (isCurrent && !isCurrent()) return
           try {
             nav.replace("/auth/start")
           } catch (error) {
@@ -693,7 +695,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
         setSplashEnabled(true)
         // OAuth must start its one-time exchange while the browser is still
         // presented. A JS timer can be suspended during that transition.
-        await matchedRoute.handler(url, params)
+        await matchedRoute.handler(url, params, isCurrent)
       } catch (error) {
         console.warn("Route handler failed, router may not be ready:", error)
       } finally {
