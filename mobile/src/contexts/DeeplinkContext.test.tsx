@@ -86,6 +86,19 @@ it("shares one initial URL discovery across the effect and repeated startup wait
   expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
 })
 
+it.each(["com.mentra://welcome", "https://apps.mentra.glass/welcome", "com.mentra://onboarding/welcome"])(
+  "opens the canonical onboarding screen for a public welcome link: %s", async url => {
+    jest.mocked(Linking.getInitialURL).mockResolvedValue(url)
+    render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    expect(mockPush).toHaveBeenCalledWith("/onboarding/welcome")
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockReplaceAll).not.toHaveBeenCalled()
+    expect(mockPendingRoute).toBeNull()
+  },
+)
+
 const appLinks = [
   "com.mentra://apps/com.fictional.reader",
   "com.mentra://apps/com.fictional.reader/settings",

@@ -17,6 +17,7 @@ let mockPendingRoute: string | null = null
 let mockUseRealDeeplink = false
 let mockAuthLoading = false
 let mockSignedOut = false
+let mockToken: string | undefined
 let mockOnboardingDone = false
 let mockPathname = "/"
 const mockDeployment = {
@@ -33,8 +34,8 @@ jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => {
     if (mockAuthLoading) return {user: null, session: null, loading: true}
     if (mockSignedOut) return {user: null, session: null, loading: false}
-    const user = {id: mockDeployment.localUserId, name: "On this device", provider: "local"}
-    return {user, session: {user}, loading: false}
+    const user = {id: mockDeployment.localUserId ?? "cloud-fictional-user", name: "On this device", provider: "local"}
+    return {user, session: {user, token: mockToken}, loading: false}
   },
 }))
 jest.mock("@/contexts/DeeplinkContext", () => {
@@ -120,6 +121,7 @@ beforeEach(() => {
   jest.useFakeTimers()
   mockAuthLoading = false
   mockSignedOut = false
+  mockToken = undefined
   mockDeployment.localUserId = "local-fictional-device"
   mockOnboardingDone = false
   mockPathname = "/"
@@ -128,6 +130,7 @@ beforeEach(() => {
   jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
   process.env.EXPO_PUBLIC_MENTRAOS_VERSION = "3.2.1"
   mockInit.mockResolvedValue(undefined)
+  mockFetchMinimumClientVersion.mockResolvedValue({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}})
   mockResolvedEndpoints.mockReturnValue({runtime: "https://runtime.example.invalid"})
 })
 
@@ -348,6 +351,88 @@ it.each([false, true])("does not redirect stale cloud startup after another auth
   expect(mockReplaceAll).not.toHaveBeenCalled()
   expect(mockGoHome).not.toHaveBeenCalled()
   expect(mockInit).not.toHaveBeenCalled()
+})
+
+it.each([
+  ["before-version", false], ["before-version", true],
+  ["during-init", false], ["during-init", true],
+  ["after-init", false], ["after-init", true],
+])("recovers cloud startup on Back %s (onboarded=%s)", async (backAt, onboarded) => {
+  mockDeployment.localUserId = undefined
+  mockToken = "fictional-token"
+  mockOnboardingDone = Boolean(onboarded)
+  mockUseRealDeeplink = true
+  jest.mocked(mentraAuth.getSession).mockResolvedValue({is_error: () => false, value: {token: mockToken}} as never)
+  jest.mocked(Linking.getInitialURL).mockResolvedValue("com.mentra://onboarding/welcome")
+  let finishVersion!: (value: unknown) => void
+  mockFetchMinimumClientVersion.mockReturnValueOnce(new Promise(resolve => { finishVersion = resolve }))
+  let finishInit!: () => void
+  if (backAt === "during-init") mockInit.mockReturnValue(new Promise<void>(resolve => { finishInit = resolve }))
+  const tree = render(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  expect(mockPush).toHaveBeenCalledWith("/onboarding/welcome")
+  mockPathname = "/onboarding/welcome"
+  tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  if (backAt !== "before-version") {
+    await act(async () => { finishVersion({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}}) })
+    expect(mockInit).toHaveBeenCalledTimes(1)
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockReplaceAll).not.toHaveBeenCalled()
+    expect(mockGoHome).not.toHaveBeenCalled()
+  }
+  mockPathname = "/"
+  tree.rerender(<DeeplinkProvider><InitScreen /></DeeplinkProvider>)
+  await act(async () => {
+    if (backAt === "before-version") finishVersion({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}})
+    if (backAt === "during-init") finishInit()
+    await jest.advanceTimersByTimeAsync(300)
+  })
+  expect(mockFetchMinimumClientVersion).toHaveBeenCalledTimes(backAt === "after-init" ? 2 : 1)
+  expect(mockInit).toHaveBeenCalledTimes(backAt === "after-init" ? 2 : 1)
+  expect(mockGoHome).toHaveBeenCalledTimes(onboarded ? 1 : 0)
+  expect(mockReplace).toHaveBeenCalledTimes(onboarded ? 0 : 1)
+  if (!onboarded) expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome", {transition: "fade"})
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  expect(mockPush).toHaveBeenCalledTimes(1)
+  expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])("recovers cloud sign-in on Back without initializing (signed out=%s)", async signedOut => {
+  mockDeployment.localUserId = undefined
+  mockSignedOut = signedOut
+  let finishVersion!: (value: unknown) => void
+  mockFetchMinimumClientVersion.mockReturnValueOnce(new Promise(resolve => { finishVersion = resolve }))
+  const tree = render(<InitScreen />)
+  await act(async () => {})
+  mockPathname = "/onboarding/welcome"
+  tree.rerender(<InitScreen />)
+  await act(async () => { finishVersion({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}}) })
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  mockPathname = "/"
+  tree.rerender(<InitScreen />)
+  await act(async () => {})
+  expect(mockReplaceAll).toHaveBeenCalledTimes(1)
+  expect(mockReplaceAll).toHaveBeenCalledWith("/auth/start")
+  expect(mockInit).not.toHaveBeenCalled()
+  expect(mockGoHome).not.toHaveBeenCalled()
+})
+
+it("does not initialize an unmounted authenticated cloud startup after version lookup", async () => {
+  mockDeployment.localUserId = undefined
+  mockToken = "fictional-token"
+  let finishVersion!: (value: unknown) => void
+  mockFetchMinimumClientVersion.mockReturnValueOnce(new Promise(resolve => { finishVersion = resolve }))
+  const tree = render(<InitScreen />)
+  await act(async () => {})
+  tree.unmount()
+  await act(async () => {
+    finishVersion({is_error: () => false, value: {required: "3.2.1", recommended: "3.2.1"}})
+    await jest.advanceTimersByTimeAsync(1000)
+  })
+  expect(mockInit).not.toHaveBeenCalled()
+  expect(mockReplace).not.toHaveBeenCalled()
+  expect(mockReplaceAll).not.toHaveBeenCalled()
+  expect(mockGoHome).not.toHaveBeenCalled()
 })
 
 it.each([false, true])("finishes startup without an initial URL (discovery failed=%s)", async failed => {

@@ -422,7 +422,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     pattern: "/welcome",
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
-      nav.push("/welcome")
+      nav.push("/onboarding/welcome")
     },
   },
   {

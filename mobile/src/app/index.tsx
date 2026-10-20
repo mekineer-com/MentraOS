@@ -56,9 +56,13 @@ export default function InitScreen() {
     useNavigationStore.getState()
   const {waitForInitialUrl} = useDeeplink()
   const pathname = usePathname()
+  const mounted = useRef(true)
   const startupActive = useRef(true)
   startupActive.current = pathname === "/"
-  useEffect(() => () => { startupActive.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const {activeDeployment, selectionResolved} = useDeployment()
   const rootNavigationState = useRootNavigationState()
   const isNavigationReady = rootNavigationState?.key != null
@@ -113,12 +117,20 @@ export default function InitScreen() {
     return () => console.log("INDEX: UNMOUNTED")
   }, [])
 
+  const canNavigate = useCallback(() => {
+    if (!mounted.current) return false
+    if (startupActive.current) return true
+    // Keep initialization, but let Back retry startup after navigation was canceled.
+    initStartedRef.current = false
+    return false
+  }, [])
+
   const navigateToDestination = useCallback(async () => {
-    if (!startupActive.current) return
+    if (!canNavigate()) return
     console.log("INDEX: navigateToDestination()")
     if (!user?.id) {
       await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
-      if (!startupActive.current) return
+      if (!canNavigate()) return
       replace(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start", {
         transition: "fade",
       })
@@ -132,21 +144,21 @@ export default function InitScreen() {
 
     if (!onboardingDone && !wearable) {
       await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
-      if (!startupActive.current) return
+      if (!canNavigate()) return
       replace("/onboarding/welcome", {transition: "fade"})
       return
     }
 
     await waitForInitialUrl()
     await new Promise((resolve) => setTimeout(resolve, NAVIGATION_DELAY))
-    if (!startupActive.current) return
+    if (!canNavigate()) return
     setAnimationDelayed()
     clearHistoryAndGoHome({transition: "none"})
-  }, [user, waitForInitialUrl, clearHistoryAndGoHome, replace])
+  }, [user, waitForInitialUrl, clearHistoryAndGoHome, replace, activeDeployment.kind, canNavigate])
 
   const checkLoggedIn = async (): Promise<void> => {
-    if (!startupActive.current) return
     if (!user) {
+      if (!canNavigate()) return
       replaceAll(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start")
       return
     }
@@ -154,7 +166,7 @@ export default function InitScreen() {
   }
 
   const handleTokenExchange = async (): Promise<void> => {
-    if (!startupActive.current) return
+    if (!mounted.current) return
     console.log("INDEX: handleTokenExchange()")
     // Cloud V2 cutover (issue 019): the app holds V2 tokens directly. There is no
     // legacy Cloud V1 exchange; cloud-client obtains and exchanges a subject token
@@ -163,6 +175,7 @@ export default function InitScreen() {
     if (!token && !isLocalConsumer(activeDeployment)) {
       // A cached user alone cannot start Engine. Return to login instead of
       // leaving Continue Anyway and Retry looping on the auth-error screen.
+      if (!canNavigate()) return
       replaceAll(activeDeployment.kind === "workspace" ? "/auth/workspace-signin" : "/auth/start")
       return
     }
@@ -170,11 +183,13 @@ export default function InitScreen() {
     setBootPhase("Initializing core…")
     await mantle.init()
 
+    if (!mounted.current) return
     setBootPhase("Navigating…")
     await navigateToDestination()
   }
 
   const checkCloudVersion = async (isRetry = false): Promise<void> => {
+    if (!mounted.current) return
     if (isLocalConsumer(activeDeployment)) {
       setIsRetrying(isRetry)
       try {
@@ -216,6 +231,7 @@ export default function InitScreen() {
     // Runtime serves the policy before authentication. Retries cover boot-time
     // DNS blips that would otherwise dump users at the connection screen.
     const res = await fetchMinimumClientVersion(versionRuntimeUrl, 3, 1000)
+    if (!mounted.current) return
     if (res.is_error()) {
       console.error("Failed to fetch minimum client version:", res.error)
 
@@ -345,7 +361,7 @@ export default function InitScreen() {
   // Effects
   useEffect(() => {
     console.log("INDEX: USE EFFECT: authLoading, isNavigationReady:", authLoading, isNavigationReady)
-    if (authLoading || !isNavigationReady) return
+    if (pathname !== "/" || authLoading || !isNavigationReady) return
     if (initStartedRef.current) return
     initStartedRef.current = true
 
@@ -362,7 +378,7 @@ export default function InitScreen() {
       await checkCloudVersion()
     }
     init()
-  }, [authLoading, isNavigationReady, selectionResolved])
+  }, [authLoading, isNavigationReady, selectionResolved, pathname])
 
   useEffect(() => {
     setAnimation("fade")
