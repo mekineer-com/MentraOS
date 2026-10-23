@@ -156,7 +156,7 @@ export const TextField = forwardRef(function TextField(props: TextFieldProps, re
 
   const $inputStyles: ThemedStyleArray<TextStyle> = [
     $inputStyle,
-    disabled && {color: colors.textDim},
+    disabled && {color: colors.muted_foreground},
     isRTL && {textAlign: "right" as TextStyle["textAlign"]},
     TextInputProps.multiline && {height: "auto"},
     $inputStyleOverride,
@@ -202,7 +202,7 @@ export const TextField = forwardRef(function TextField(props: TextFieldProps, re
           ref={input}
           textAlignVertical="top"
           placeholder={placeholderContent}
-          placeholderTextColor={colors.textDim}
+          placeholderTextColor={colors.muted_foreground}
           {...TextInputProps}
           editable={!disabled}
           style={themed($inputStyles)}
@@ -240,8 +240,8 @@ const $inputWrapperStyle: ThemedStyle<ViewStyle> = ({colors}) => ({
   alignItems: "flex-start",
   borderWidth: 1,
   borderRadius: 4,
-  backgroundColor: colors.palette.neutral200,
-  borderColor: colors.palette.neutral400,
+  backgroundColor: colors.input,
+  borderColor: colors.border,
   overflow: "hidden",
 })
 
@@ -249,7 +249,7 @@ const $inputStyle: ThemedStyle<TextStyle> = ({colors, typography, spacing}) => (
   flex: 1,
   alignSelf: "stretch",
   fontFamily: typography.primary.normal,
-  color: colors.text,
+  color: colors.foreground,
   fontSize: 16,
   height: 24,
   // https://github.com/facebook/react-native/issues/21720#issuecomment-532642093

@@ -85,7 +85,7 @@ export default function MainSettingsPage() {
                 icon={<Icon name="download" size={24} color={theme.colors.secondary_foreground} />}
                 onPress={() => void updateHost()} />
             )}
-            {appearanceMenuEnabled && (
+            {(Application.applicationId === OPENALMA_HOST_PACKAGE || appearanceMenuEnabled) && (
               <RouteButton
                 icon={<Icon name="sun" size={24} color={theme.colors.secondary_foreground} />}
                 label={translate("settings:appAppearance")}

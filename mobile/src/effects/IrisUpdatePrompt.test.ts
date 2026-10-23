@@ -125,6 +125,7 @@ test.each([false, true])("Settings preserves address/update controls for local=%
   expect(storage.save).not.toHaveBeenCalled()
   expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "settings:profileSettings")).toBe(!local)
   expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "settings:feedback")).toBe(!local)
+  expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "settings:appAppearance")).toBe(true)
   expect((RouteButton as jest.Mock).mock.calls.some(([props]) => props.label === "mentraUpdate:update")).toBe(false)
   const downloadUrl = "https://github.com/mekineer-com/MentraOS/releases/download/v3.2.2/OpenAlma.apk"
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined)
