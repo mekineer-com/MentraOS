@@ -61,7 +61,8 @@ export const ThemeProvider: FC<{children: React.ReactNode}> = ({children}) => {
     if (savedTheme !== "system") {
       updateThemeType(savedTheme, true)
     } else {
-      let themeType: "light" | "dark" = colorScheme === "dark" ? "dark" : "light"
+      Uniwind.setTheme("system")
+      let themeType: "light" | "dark" = Appearance.getColorScheme() === "dark" ? "dark" : "light"
       updateThemeType(themeType, false)
     }
 
@@ -72,10 +73,6 @@ export const ThemeProvider: FC<{children: React.ReactNode}> = ({children}) => {
 
   useEffect(() => {
     console.log("colorScheme changed", colorScheme)
-    if (!hasLoaded.current) {
-      return
-    }
-
     if (savedTheme !== "system") {
       //   updateThemeType(savedTheme, true)
       return
@@ -96,6 +93,8 @@ export const ThemeProvider: FC<{children: React.ReactNode}> = ({children}) => {
       return
     }
 
+    // Explicit choices pin native appearance; System must release that override.
+    Uniwind.setTheme("system")
     let scheme = Appearance.getColorScheme()
     let themeType: "light" | "dark" = scheme === "dark" ? "dark" : "light"
     updateThemeType(themeType, false)
