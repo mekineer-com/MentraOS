@@ -99,7 +99,10 @@ export class SystemModule {
     return result ?? { success: false }
   }
 
-  /** Save without re-encoding. Permission/native failures return success: false. */
+  /**
+   * Save without re-encoding. Permission/native failures return success: false.
+   * Transport timeouts or disconnects can reject instead of returning a receipt.
+   */
   async saveImage(options: SaveImageOptions): Promise<SaveImageResult> {
     const result = await this.session.sendRequest<SaveImageResult>({
       ...options,

@@ -101,6 +101,36 @@ describe("host gallery save", () => {
     expect(files[0].exists).toBe(false)
   })
 
+  test.each([
+    ["../../outside.jpg", "______outside"],
+    ["..\\..\\outside.png", "______outside"],
+    ["holiday photo:<1>.jpg", "holiday_photo__1_"],
+  ])("sanitizes filename %s without escaping the temporary cache directory", async (filename, stem) => {
+    const {host, files, results} = fixture(async () => ({success: true, platform: "android"}))
+    await host.handleSaveImage("com.test.gallery", {...request, filename}, "save")
+    expect(files[0].uri).toStartWith("file:///test-cache/gallery-")
+    expect(files[0].uri.slice("file:///test-cache/".length)).not.toMatch(/[/\\]/)
+    expect(files[0].uri).toEndWith(`-${stem}.jpg`)
+    expect(files[0].exists).toBe(false)
+    expect(results[0].data.success).toBe(true)
+  })
+
+  test.each(["AQI!", "AQI_", "AQI\n"])("rejects invalid base64 characters despite valid length: %j", async base64 => {
+    expect(base64.length % 4).toBe(0)
+    const {host, files, results} = fixture(async () => { throw new Error("Must not save") })
+    await host.handleSaveImage("com.test.gallery", {...request, base64}, "save")
+    expect(files).toEqual([])
+    expect(results[0].data).toEqual({success: false, error: "Invalid image save request"})
+  })
+
+  test.each([8_640_000_000_000_001, -8_640_000_000_000_001])("rejects finite creationTime outside the date range: %s", async creationTime => {
+    expect(Number.isFinite(creationTime)).toBe(true)
+    const {host, files, results} = fixture(async () => { throw new Error("Must not save") })
+    await host.handleSaveImage("com.test.gallery", {...request, creationTime}, "save")
+    expect(files).toEqual([])
+    expect(results[0].data).toEqual({success: false, error: "Invalid image save request"})
+  })
+
   test.each([false, true])("cleans partial files after thrown I/O (write failure=%s)", async writeFails => {
     const {host, files, results} = fixture(async () => { throw new Error("Native save threw") }, writeFails)
     await host.handleSaveImage("com.test.gallery", request, "save")
