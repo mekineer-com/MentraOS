@@ -37,6 +37,22 @@ export interface DownloadResult {
   cancelled?: boolean
 }
 
+export interface SaveImageOptions {
+  base64: string
+  mimeType: "image/jpeg" | "image/png"
+  filename?: string
+  /** Original capture time in Unix milliseconds. */
+  creationTime?: number
+}
+
+export interface SaveImageResult {
+  success: boolean
+  platform?: "ios" | "android" | "unknown"
+  uri?: string
+  identifier?: string
+  error?: string
+}
+
 export interface ScanQrOptions {
   /** Header title on the phone scanner overlay. */
   title?: string
@@ -81,6 +97,15 @@ export class SystemModule {
       ...options,
     })
     return result ?? { success: false }
+  }
+
+  /** Save without re-encoding. Permission/native failures return success: false. */
+  async saveImage(options: SaveImageOptions): Promise<SaveImageResult> {
+    const result = await this.session.sendRequest<SaveImageResult>({
+      ...options,
+      type: MiniappRequestType.SAVE_IMAGE,
+    })
+    return result ?? {success: false, error: "No gallery save receipt returned"}
   }
 
   /**

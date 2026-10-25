@@ -91,6 +91,7 @@ import {resolveForegroundLocationPermission} from "./ForegroundLocationPermissio
 import {advanceMiniappPingLiveness, shouldHoldMiniappPingLiveness} from "./MiniappLiveness"
 import {listPhoneCalendarEvents, PhoneCalendarError} from "./PhoneCalendarService"
 import {LocalMiniappStorage} from "./LocalMiniappStorage"
+import {MediaLibraryPermissions, type MediaLibrarySaveReceipt} from "../utils/permissions/MediaLibraryPermissions"
 import {
   createMeeting,
   meetingConfiguration,
@@ -1345,6 +1346,9 @@ class LocalMiniappRuntime {
         break
       case MiniappRequestType.DOWNLOAD:
         this.handleDownload(packageName, payload, requestId)
+        break
+      case MiniappRequestType.SAVE_IMAGE:
+        void this.handleSaveImage(packageName, payload, requestId)
         break
       case MiniappRequestType.SCAN_QR:
         void this.handleScanQr(packageName, payload, requestId)
@@ -3524,6 +3528,42 @@ class LocalMiniappRuntime {
         message: error?.message || "Clipboard error",
       })
     }
+  }
+
+  private async handleSaveImage(
+    packageName: string,
+    payload: Record<string, unknown>,
+    requestId?: string,
+  ): Promise<void> {
+    const {base64, mimeType, filename, creationTime} = payload
+    if (typeof base64 !== "string" || !base64 || base64.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(base64) ||
+        (mimeType !== "image/jpeg" && mimeType !== "image/png") ||
+        (filename !== undefined && typeof filename !== "string") ||
+        (creationTime !== undefined && (typeof creationTime !== "number" ||
+          !Number.isFinite(creationTime) || !Number.isFinite(new Date(creationTime).getTime())))) {
+      this.sendResult(packageName, requestId, true, {success: false, error: "Invalid image save request"})
+      return
+    }
+    let file: File | undefined
+    let receipt: MediaLibrarySaveReceipt | {success: false; error: string}
+    try {
+      const name = typeof filename === "string" ? filename.replace(/\.[^.]*$/, "")
+        .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) : "image"
+      const extension = mimeType === "image/png" ? "png" : "jpg"
+      file = new File(Paths.cache, `gallery-${Date.now()}-${Math.random().toString(36).slice(2)}-${name || "image"}.${extension}`)
+      file.write(base64, {encoding: "base64"})
+      receipt = await MediaLibraryPermissions.saveToLibraryWithReceipt(file.uri, creationTime)
+    } catch (error) {
+      receipt = {success: false, error: error instanceof Error ? error.message : "Gallery save failed"}
+    } finally {
+      try {
+        if (file?.exists) file.delete()
+      } catch (error) {
+        console.warn(`${LOG_TAG}: gallery temporary file cleanup failed:`, error)
+      }
+    }
+    this.sendResult(packageName, requestId, true, receipt)
   }
 
   private async handleDownload(

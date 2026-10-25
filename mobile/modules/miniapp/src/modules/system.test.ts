@@ -44,3 +44,22 @@ describe("SystemModule.scanQr", () => {
     await expect(system.scanQr()).resolves.toEqual({cancelled: true})
   })
 })
+
+describe("SystemModule gallery saving", () => {
+  test.each([
+    {success: true, platform: "android", uri: "content://media/images/17"},
+    {success: false, platform: "ios", error: "permission denied"},
+  ])("forwards original image and capture date, returning the native receipt", async receipt => {
+    const {session, requestCalls} = mockSession(receipt)
+    const options = {base64: "AQID", mimeType: "image/jpeg" as const,
+      filename: "capture.jpg", creationTime: 1700000000123}
+    await expect(new SystemModule(session).saveImage(options)).resolves.toEqual(receipt)
+    expect(requestCalls).toEqual([{...options, type: MiniappRequestType.SAVE_IMAGE}])
+  })
+
+  test("a missing native receipt cannot become success", async () => {
+    const {session} = mockSession(undefined)
+    await expect(new SystemModule(session).saveImage({base64: "AQID", mimeType: "image/png"}))
+      .resolves.toEqual({success: false, error: "No gallery save receipt returned"})
+  })
+})

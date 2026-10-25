@@ -149,6 +149,8 @@ export enum MiniappRequestType {
   COPY_CLIPBOARD = "miniapp_copy_clipboard",
   /** Download a file (triggers OS share sheet for save location). */
   DOWNLOAD = "miniapp_download",
+  /** Save original image bytes to the phone gallery and return a native receipt. */
+  SAVE_IMAGE = "miniapp_save_image",
   /**
    * Open a phone-camera QR scanner overlay. Host must not unmount the miniapp
    * (clearing foreground fires UI_CLOSE and can hang up live sessions).

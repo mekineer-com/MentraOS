@@ -90,7 +90,7 @@ export function buildMiniappGlobalsScript(opts: BuildMiniappGlobalsOptions): str
   const capsuleTopOffset = opts.webviewFillsStatusBar ? opts.safeAreaInsets.top : 0
   const globals: Record<string, unknown> = {
     platform: Platform.OS,
-    capabilities: opts.capabilities ?? ["share", "open_url", "copy_clipboard", "download"],
+    capabilities: opts.capabilities ?? ["share", "open_url", "copy_clipboard", "download", "save_image_to_gallery"],
     safeAreaInsets: opts.safeAreaInsets,
     capsuleMenu: getCapsuleMenuRect(capsuleTopOffset),
   }

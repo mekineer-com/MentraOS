@@ -144,6 +144,8 @@ export type {
   ShareResult,
   DownloadOptions,
   DownloadResult,
+  SaveImageOptions,
+  SaveImageResult,
   ScanQrOptions,
   ScanQrResult,
 } from "./modules/system"
