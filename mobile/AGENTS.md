@@ -212,6 +212,26 @@ push("/settings/profile")
   backgrounded behavior is broken: engine timers freeze and local miniapps
   (captions, wake words) stop whenever the app isn't foregrounded.
 
+## OpenAlma fork
+
+- **Account-free mode.** Android OpenAlma installs can run without a Mentra
+  account. Identity, the restart-scheduled switch and its limits are in
+  `src/services/deployment/README.md`.
+- **Incoming links have one owner.** `DeeplinkProvider`
+  (`src/contexts/DeeplinkContext.tsx`) handles every native URL.
+  `src/app/+native-intent.ts` stops Expo Router from navigating to the same URL.
+  Cold-start links become the navigation store's pending route; links that need
+  sign-in are replayed from Home after startup and onboarding finish.
+- **Host speech policy.** The connect acknowledgement's
+  `hostFeatures.cloudSpeech` tells miniapps whether this deployment allows cloud
+  speech. When it is `false`, subscribe to transcription with `forceLocal`;
+  `LocalMiniappRuntime` rejects cloud transcription and translation
+  subscriptions. Bundled Captions, Teleprompter and Recorder already follow it.
+- **WebView patch.** `patches/react-native-webview@13.16.0.patch` (Bun
+  `patchedDependencies`) carries the fork's camera-permission and failed
+  photo-pick fixes. `scripts/webview-file-chooser.test.mjs` compiles the patched
+  Java from `node_modules`. Port both when upgrading `react-native-webview`.
+
 ## Mapbox tokens (two different credentials!)
 
 - **Public token (`pk.…`)** — runtime map rendering. Lives in `.env` as

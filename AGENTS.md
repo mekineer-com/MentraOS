@@ -27,6 +27,19 @@ MentraOS is an open source operating system, app store, and development framewor
   from generic platform restrictions or older spike notes. Investigate the new
   media pipeline and its routing requirements against the existing implementation.
 
+## OpenAlma fork
+
+This checkout is the OpenAlma fork: push to remote `mekineer`; `origin` is
+upstream and fetch-only. Fork purpose, build identity and release status are in
+the root `README.md` "About this fork" block. The rest of this file is upstream
+guidance.
+
+- Keep the fork delta small. New upstream baselines are imported whole and the
+  fork changes are hunk-ported onto them.
+- `miniapps/openalma/` is the separate Iris repository, hidden from this one by
+  `.git/info/exclude`. Follow its own `AGENTS.md`.
+- Phone-host fork constraints are under "OpenAlma fork" in `mobile/AGENTS.md`.
+
 ## Monorepo Structure
 
 This is a monorepo with module-specific guidance:
