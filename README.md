@@ -30,7 +30,7 @@
 
 > ## About this fork (OpenAlma)
 >
-> **OpenAlma family:** [OpenAlma Mentra 3.2.1](https://github.com/mekineer-com/MentraOS/releases/tag/v3.2.1), Android build `302014036`, is available as a signed ARM64 APK. Mentra keeps its own version line, separate from the OpenAlma Launcher and Iris. See the release's checksum and signing notice before updating a development installation; do not uninstall or clear app data to force an update.
+> **OpenAlma family:** [OpenAlma Mentra 3.2.1](https://github.com/mekineer-com/MentraOS/releases/tag/v3.2.1), Android build `302014048`, is available as a signed ARM64 APK. Mentra keeps its own version line, separate from the OpenAlma Launcher and Iris. See the release's checksum and signing notice before updating a development installation; do not uninstall or clear app data to force an update.
 >
 > For normal use, install stock Mentra from the official stores above. As of September 2026, [Mentra 3.0's Miniapp Store is not yet available](https://mentraglass.com/blogs/blog/mentra-3-0-local-miniapps-full-user-control-and-enterprise-smart-glasses), so OpenAlma needs a direct way to install and update Iris now; that is why this fork exists. This public fork is an optional parallel Android host for an operator-managed [OpenAlma Iris](https://github.com/mekineer-com/iris) deployment. It adds automatic Iris install/update/repair, profile handoff, foreground opening, and exact completion acknowledgement; the stock app remains supported through OpenAlma's manual QR flow.
 >
