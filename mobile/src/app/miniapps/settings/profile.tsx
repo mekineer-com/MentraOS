@@ -138,7 +138,7 @@ export default function ProfileSettingsPage() {
       )
       return
     }
-    push("/miniapps/settings/confirm-deletion")
+    if (!store.isLocalModePending()) push("/miniapps/settings/confirm-deletion")
   }
 
   const handleSignOut = async () => {

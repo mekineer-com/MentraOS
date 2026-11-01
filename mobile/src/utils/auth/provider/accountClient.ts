@@ -421,17 +421,19 @@ export class AccountAuthProvider extends AuthClient {
   public requestAccountDeletion(): AsyncResult<void, Error> {
     return Res.try_async(async () => {
       deploymentStore.beginAccountReset()
+      let access: string
       try {
-        const access = await this.ensureFreshAccess()
-        const res = await fetch(core("/api/account/delete/request"), {
-          method: "POST",
-          headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
-          body: JSON.stringify({}),
-        })
-        if (!res.ok && res.status !== 202) await throwApiError(res)
+        access = await this.ensureFreshAccess()
       } finally {
         deploymentStore.endAccountReset()
       }
+      // Credential checks may clear tokens; requesting an email does not reset local data.
+      const res = await fetch(core("/api/account/delete/request"), {
+        method: "POST",
+        headers: {"content-type": "application/json", authorization: `Bearer ${access}`},
+        body: JSON.stringify({}),
+      })
+      if (!res.ok && res.status !== 202) await throwApiError(res)
     })
   }
 
