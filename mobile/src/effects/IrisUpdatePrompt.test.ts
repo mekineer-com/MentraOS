@@ -519,9 +519,13 @@ test("an unconfigured owner remains an explicit launcher setup error", async () 
   expect(global.fetch).toHaveBeenCalledTimes(1)
 })
 
-test("MCP failure shows an editable banner and registry installation hides it even offline", async () => {
+test.each(["network", "html", "null", "missing-owner", "invalid-owner", "array"])("MCP %s failure shows an editable banner and registry installation hides it even offline", async (failure) => {
   global.fetch = jest.fn(async () => {
-    throw new Error("Offline")
+    if (failure === "network") throw new Error("Offline")
+    return {ok: true, json: async () => {
+      if (failure === "html") throw new SyntaxError("Unexpected token '<'")
+      return failure === "null" ? null : failure === "missing-owner" ? {} : failure === "array" ? [] : {user_id: 123}
+    }}
   }) as unknown as typeof fetch
   const unsubscribe = jest.fn()
   let registryChanged!: () => void
@@ -535,6 +539,9 @@ test("MCP failure shows an editable banner and registry installation hides it ev
     ),
   )
   await waitFor(() => expect(view.getByText("firstconnection:title")).toBeTruthy())
+  expect(useFirstConnection.getState().error).toBe(failure === "network"
+    ? 'firstconnection:unreachable {"address":"http://10.77.0.1"}' : "firstconnection:invalidResponse")
+  expect(global.fetch).toHaveBeenCalledTimes(1)
   expect(TextField).toHaveBeenCalled()
   expect(storage.save).not.toHaveBeenCalled()
   expect(showAlert).not.toHaveBeenCalled()

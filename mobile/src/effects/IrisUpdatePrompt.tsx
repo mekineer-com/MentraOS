@@ -44,7 +44,13 @@ export async function reportOpenAlmaHost(baseUrl: string): Promise<string> {
     const ownerResponse = await request(`${baseUrl}/integration/mentra/owner`)
     if (!ownerResponse.ok)
       throw new OpenAlmaReportError(translate("firstconnection:httpError", {status: ownerResponse.status}))
-    const owner = await ownerResponse.json()
+    const owner = await ownerResponse.json().catch((cause: unknown) => {
+      throw new OpenAlmaReportError(translate("firstconnection:invalidResponse"), {cause})
+    })
+    if (!owner || typeof owner !== "object" || Array.isArray(owner) ||
+        !("user_id" in owner) || (owner.user_id !== null && typeof owner.user_id !== "string")) {
+      throw new OpenAlmaReportError(translate("firstconnection:invalidResponse"))
+    }
     if (typeof owner.user_id !== "string" || !owner.user_id.trim()) {
       throw new OpenAlmaReportError(translate("firstconnection:ownerNotConfigured"))
     }

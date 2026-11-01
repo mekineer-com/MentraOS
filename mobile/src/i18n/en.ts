@@ -11,6 +11,7 @@ const en = {
     addressHint: "Use the address shown in the launcher's Iris setup.",
     unreachable: "Can't reach the OpenAlma server at {{address}}. Connect the phone and server to the same private network; check the address matches Iris setup in the launcher.",
     httpError: "OpenAlma answered with an error ({{status}}).",
+    invalidResponse: "This address did not return a valid OpenAlma response. Check it against Iris setup in the launcher.",
     ownerNotConfigured: "Set up the OpenAlma owner in the launcher",
   },
   irisUpdate: {
