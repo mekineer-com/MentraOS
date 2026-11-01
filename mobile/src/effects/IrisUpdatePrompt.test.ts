@@ -171,6 +171,73 @@ test("workspace mode neither starts the private updater nor accepts a waiting of
   pending.unmount()
 })
 
+describe.each(["workspace", "disposed"])("a %s updater cannot continue a retired handoff", (retirement) => {
+  test.each(["offer", "stored-offer", "install", "handoff", "status", "stop", "connect", "refresh", "foreground", "ack"])(
+    "retires while awaiting %s", async (boundary) => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let waiting = false, installCompleted = false, statusReads = 0
+      const steps: string[] = []
+      const step = async (name: string) => {
+        steps.push(name)
+        if (name === boundary) {
+          waiting = true
+          await held
+        }
+      }
+      ;(appRegistry.installFromJsonUrl as jest.Mock).mockImplementation(async () => {
+        await step("install")
+        installCompleted = true
+        return {is_error: () => false}
+      })
+      ;(localMiniappRuntime.getSimpleStorage as jest.Mock).mockImplementation(async () => {
+        await step("stored-offer")
+        return null
+      })
+      ;(localMiniappRuntime.setSimpleStorage as jest.Mock).mockImplementation(async (_package, key, value) => {
+        if (key === "openalma.installed-offer") await step(value ? "handoff" : "clear")
+      })
+      ;(miniappLauncher.stop as jest.Mock).mockImplementation(() => step("stop"))
+      ;(miniappLauncher.ensureConnected as jest.Mock).mockImplementation(() => step("connect"))
+      ;(engine.miniapps.refresh as jest.Mock).mockImplementation(() => step("refresh"))
+      ;(engine.miniapps.setForeground as jest.Mock).mockImplementation(() => step("foreground"))
+      global.fetch = jest.fn(async (url: string) => {
+        if (url.endsWith("/owner")) return {ok: true, json: async () => ({user_id: "Test User"})}
+        if (url.endsWith("/host/seen")) return {ok: true}
+        if (url.endsWith("/miniapp.json")) return {ok: true, json: async () => ({packageName: "com.openalma.mentra", version: "0.1.10"})}
+        if (url.endsWith("/openalma-offer.json")) return {ok: true, json: async () => {
+          await step("offer")
+          return {offerId: "retired-offer", deviceSessionId: "android-test-phone"}
+        }}
+        if (url.includes("/status?")) return {ok: true, json: async () => {
+          await step(++statusReads === 1 ? "preflight" : "status")
+          return {active: false, starting: false}
+        }}
+        expect(url).toBe("http://10.77.0.1:6789/__mentra_release/installed")
+        await step("ack")
+        return {ok: true}
+      }) as unknown as typeof fetch
+      const view = render(createElement(IrisUpdatePrompt))
+      try {
+        await waitFor(() => expect(waiting).toBe(true))
+        const admitted = [...steps]
+        if (retirement === "workspace") mockDeploymentKind = "workspace"
+        else view.unmount()
+        await act(async () => { release(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+        expect(steps).toEqual(admitted)
+        if (boundary === "install") expect(installCompleted).toBe(true)
+        expect(showAlert).not.toHaveBeenCalled()
+      } finally {
+        release()
+        view.unmount()
+        for (const mock of [appRegistry.installFromJsonUrl, localMiniappRuntime.getSimpleStorage,
+          localMiniappRuntime.setSimpleStorage, miniappLauncher.stop, miniappLauncher.ensureConnected,
+          engine.miniapps.refresh, engine.miniapps.setForeground]) (mock as jest.Mock).mockReset()
+      }
+    },
+  )
+})
+
 test("accepts the launcher-selected Iris release regardless of version ordering", () => {
   expect(isIrisOffer({packageName: "com.openalma.mentra", version: "0.1.9"}, "offer-2", null)).toBe(true)
   expect(isIrisOffer({packageName: "com.openalma.mentra", version: "0.1.8"}, "offer-2", "offer-1")).toBe(true)

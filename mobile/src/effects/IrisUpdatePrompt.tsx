@@ -77,11 +77,12 @@ export function IrisUpdatePrompt() {
     if (Application.applicationId !== OPENALMA_HOST_PACKAGE || activeDeployment.kind !== "consumer") return
 
     let disposed = false
+    const isCurrent = () => !disposed && deploymentStore.getActive().kind === "consumer"
     let registryRead = 0
     const refreshInstalled = async () => {
       const read = ++registryRead
       const apps = await appRegistry.getInstalledMiniapps()
-      if (!disposed && read === registryRead) {
+      if (isCurrent() && read === registryRead) {
         useFirstConnection.setState({irisInstalled: apps.some((app) => app.packageName === IRIS_PACKAGE)})
       }
     }
@@ -89,16 +90,17 @@ export function IrisUpdatePrompt() {
     void refreshInstalled()
 
     const check = async () => {
-      if (checking.current) return
+      if (!isCurrent() || checking.current) return
       checking.current = true
       try {
         const {baseUrl, installerUrl: sourceUrl} = openAlmaAddresses(savedOpenAlmaAddress())
         let deviceSessionId: string
         try {
           deviceSessionId = await reportOpenAlmaHost(baseUrl)
-          if (!disposed && baseUrl === savedOpenAlmaAddress()) useFirstConnection.setState({error: null})
+          if (!isCurrent()) return
+          if (baseUrl === savedOpenAlmaAddress()) useFirstConnection.setState({error: null})
         } catch (error) {
-          if (!disposed && baseUrl === savedOpenAlmaAddress() && error instanceof OpenAlmaReportError) useFirstConnection.setState({error: error.message})
+          if (isCurrent() && baseUrl === savedOpenAlmaAddress() && error instanceof OpenAlmaReportError) useFirstConnection.setState({error: error.message})
           return
         }
 
@@ -116,7 +118,7 @@ export function IrisUpdatePrompt() {
           }
           manifest = await manifestResponse.json()
           setup = parseIrisSetupOffer(await offerResponse.json())
-          if (!setup || setup.deviceSessionId !== deviceSessionId) return
+          if (!isCurrent() || !setup || setup.deviceSessionId !== deviceSessionId) return
           if (activatedOffer.current !== setup.offerId) {
             const statusResponse = await fetch(
               `${baseUrl}/integration/mentra/status?device_session_id=${encodeURIComponent(deviceSessionId)}`,
@@ -131,19 +133,24 @@ export function IrisUpdatePrompt() {
         } finally {
           clearTimeout(timeout)
         }
+        if (!isCurrent()) return
         const persistedOffer = await localMiniappRuntime.getSimpleStorage(IRIS_PACKAGE, IRIS_INSTALLED_OFFER_KEY)
         const completing = installedOffer.current === setup.offerId || persistedOffer === setup.offerId
-        if (deploymentStore.getActive().kind !== "consumer") return
+        if (!isCurrent()) return
         if (!completing && !isIrisOffer(manifest, setup.offerId, offered.current)) return
 
         offered.current = setup.offerId
         if (!completing) {
           try {
             const result = await appRegistry.installFromJsonUrl(`${sourceUrl}/${encodeURIComponent(setup.offerId)}`)
+            // Registry-owned installation may finish after retirement; only this effect's handoff stops.
+            if (!isCurrent()) return
             if (result.is_error()) throw result.error
             await localMiniappRuntime.setSimpleStorage(IRIS_PACKAGE, IRIS_INSTALLED_OFFER_KEY, setup.offerId)
+            if (!isCurrent()) return
             installedOffer.current = setup.offerId
           } catch (error) {
+            if (!isCurrent()) return
             await showAlert({
               title: translate("irisUpdate:failedTitle"),
               message: error instanceof Error ? error.message : String(error),
@@ -163,14 +170,18 @@ export function IrisUpdatePrompt() {
               )
               if (!statusResponse.ok) return
               const status = await statusResponse.json()
-              if (status.active !== false || status.starting !== false) return
+              if (!isCurrent() || status.active !== false || status.starting !== false) return
             } finally {
               clearTimeout(timeout)
             }
             await miniappLauncher.stop(IRIS_PACKAGE)
+            if (!isCurrent()) return
             await miniappLauncher.ensureConnected(IRIS_PACKAGE)
+            if (!isCurrent()) return
             await engine.miniapps.refresh()
+            if (!isCurrent()) return
             await engine.miniapps.setForeground(IRIS_PACKAGE)
+            if (!isCurrent()) return
             activatedOffer.current = setup.offerId
           }
           const ackController = new AbortController()
@@ -186,9 +197,12 @@ export function IrisUpdatePrompt() {
           } finally {
             clearTimeout(ackTimeout)
           }
+          if (!isCurrent()) return
           await localMiniappRuntime.setSimpleStorage(IRIS_PACKAGE, IRIS_INSTALLED_OFFER_KEY, "")
+          if (!isCurrent()) return
           installedOffer.current = null
         } catch (error) {
+          if (!isCurrent()) return
           if (completionError.current !== setup.offerId) {
             completionError.current = setup.offerId
             await showAlert({
