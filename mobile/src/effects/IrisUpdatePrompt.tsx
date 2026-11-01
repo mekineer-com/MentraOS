@@ -45,7 +45,9 @@ export async function reportOpenAlmaHost(baseUrl: string): Promise<string> {
     if (!ownerResponse.ok)
       throw new OpenAlmaReportError(translate("firstconnection:httpError", {status: ownerResponse.status}))
     const owner = await ownerResponse.json().catch((cause: unknown) => {
-      throw new OpenAlmaReportError(translate("firstconnection:invalidResponse"), {cause})
+      throw new OpenAlmaReportError(controller.signal.aborted
+        ? translate("firstconnection:unreachable", {address: baseUrl})
+        : translate("firstconnection:invalidResponse"), {cause})
     })
     if (!owner || typeof owner !== "object" || Array.isArray(owner) ||
         !("user_id" in owner) || (owner.user_id !== null && typeof owner.user_id !== "string")) {
