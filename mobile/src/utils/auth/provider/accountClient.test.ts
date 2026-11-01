@@ -92,9 +92,9 @@ describe("AccountAuthProvider deletion exclusion", () => {
         : Promise.resolve(response(method === "request" ? 202 : 200)),
     )
     const result = invoke(method)
-    await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(fetchMock).toHaveBeenCalledTimes(phase === "access" ? 1 : 2)
     try {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(fetchMock).toHaveBeenCalledTimes(phase === "access" ? 1 : 2)
       if (method === "request") {
         if (phase === "access") expect(() => deploymentStore.requestLocalMode()).toThrow("Sign-out is still finishing")
         else expect(() => deploymentStore.requestLocalMode()).not.toThrow()
