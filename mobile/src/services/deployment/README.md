@@ -29,6 +29,9 @@ settings, installed apps and Iris recovery data are retained; account-only apps
 are skipped during restoration without clearing their saved running flags.
 Returning from local mode to an account is not implemented. Ordinary account
 sign-out/reset remains destructive, and is excluded while a local choice is pending.
+After reset, an explicit local choice can create a fresh namespace without
+adopting orphaned app data; installed app code and the retained server address
+alone do not block that choice. Automatic fresh-install detection stays strict.
 
 `debugOverrides.ts` resolves the selected manifest with the active Core/Runtime
 overrides. `cloudClient.ts` adapts that effective manifest for the engine. Login's

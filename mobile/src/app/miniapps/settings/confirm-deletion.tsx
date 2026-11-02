@@ -74,15 +74,19 @@ export default function ConfirmDeletionScreen() {
       await settleFrame()
 
       // Account is gone server-side; clear everything device-side too.
+      let message = translate("profileSettings:deleteAccountSuccessMessage")
       try {
         await LogoutUtils.performCompleteLogout()
       } catch (error) {
         console.error("ConfirmDeletion: logout cleanup failed:", error)
+        message = translate("profileSettings:deleteAccountCleanupFailedMessage", {
+          error: error instanceof Error ? error.message : String(error),
+        })
       }
       // Already on the login screen, so OK just dismisses.
       showAlert(
         translate("profileSettings:deleteAccountSuccessTitle"),
-        translate("profileSettings:deleteAccountSuccessMessage"),
+        message,
         [{text: translate("common:ok")}],
         {cancelable: false},
       )

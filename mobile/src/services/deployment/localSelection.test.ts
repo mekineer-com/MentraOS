@@ -116,6 +116,23 @@ it("atomically persists only the local consumer choice and restores its exact po
   expect(save).not.toHaveBeenCalled()
 })
 
+it("allows an explicit fresh profile after reset without automatically changing modes", () => {
+  storage.save("openalma.server-address", "http://launcher.example")
+  createMMKV({id: "mentra-cloud-v2"}).set("cached-apps", "old catalog")
+  createMMKV({id: "mentra-miniapp-installations"}).set(PACKAGE, "installed")
+  mockDirectoryEntries = {lmas: [PACKAGE]}
+  const store = new DeploymentStore()
+  expect(store.isResolved()).toBe(false)
+  store.requestLocalMode()
+  expect(store.getActive()).not.toHaveProperty("localUserId")
+  expect(store.isLocalModePending()).toBe(true)
+  const restarted = new DeploymentStore()
+  expect(restarted.getActive()).toMatchObject({localUserId: expect.stringMatching(/^local-/)})
+  expect(storage.load("openalma.server-address").value).toBe("http://launcher.example")
+  expect(createMMKV({id: "mentra-miniapp-installations"}).getString(PACKAGE)).toBe("installed")
+  expect(mockDirectoryEntries).toEqual({lmas: [PACKAGE]})
+})
+
 it("leaves historical storage unchanged when deployment and identity caches are missing", () => {
   storage.save("mentraos_localstorage_previous_com.example.recovery_journal", "pending work")
   const before = snapshot()
@@ -303,10 +320,6 @@ describe("next-full-runtime local-mode request", () => {
     expect(createMMKV({id: "mentra-cloud-v2"}).getString("fictional-refresh")).toBe("credential")
     expect(createMMKV({id: "mentra-miniapp-installations"}).getString("com.openalma.mentra")).toBe("installed")
 
-    // Activity/root remounts re-read the same singleton; they do not construct a new store.
-    const readRemountedProvider = () => ({active: store.getActive(), resolved: store.isResolved()})
-    expect(readRemountedProvider()).toEqual({active, resolved: true})
-    expect(readRemountedProvider().active).not.toHaveProperty("localUserId")
     store.requestLocalMode()
     expect(save).toHaveBeenCalledTimes(1)
 

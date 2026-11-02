@@ -12,6 +12,7 @@ export function deploymentDebugScope(deployment: ActiveDeployment): string {
 }
 
 export function deploymentDebugOverrides(deployment: ActiveDeployment): {core?: string; runtime?: string} {
+  if (isLocalConsumer(deployment)) return {}
   const scope = engine.settings.get(SETTINGS.cloud_url_deployment.key)
   // Existing consumer overrides predate scoping. Never apply these to a workspace.
   if (scope !== deploymentDebugScope(deployment) && !(deployment.kind === "consumer" && !scope)) return {}
@@ -23,7 +24,6 @@ export function deploymentDebugOverrides(deployment: ActiveDeployment): {core?: 
 }
 
 export function resolveDeploymentManifest(deployment: ActiveDeployment): DeploymentManifest {
-  if (isLocalConsumer(deployment)) return deployment.manifest
   const overrides = deploymentDebugOverrides(deployment)
   const resolve = (override: string | undefined, baseline: string | null, port: number) => {
     if (!override) return baseline

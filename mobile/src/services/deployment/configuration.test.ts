@@ -214,6 +214,16 @@ it("disables automatic reports only for the OpenAlma package", () => {
   expect(deploymentCloudConfigValues(deploymentStore.getActive()).automaticReportsEnabled).toBe(false)
 })
 
+it("does not display dormant account URL overrides as active in local mode", () => {
+  mockApplicationId = "com.mentra.mentra.openalma"
+  const local = createConsumerDeployment("local-fictional-profile")
+  engine.settings.setManyLocal({
+    cloud_core_url: "https://stale.example", cloud_runtime_url: "https://stale.example", cloud_url_deployment: "consumer",
+  })
+  expect(deploymentDebugOverrides(local)).toEqual({})
+  expect(resolveDeploymentManifest(local).services).toEqual({coreUrl: null, runtimeUrl: null})
+})
+
 it("preserves legacy overrides when restoring an existing consumer login after upgrade", async () => {
   const persistence: DeploymentStorage = {load: () => null, save: jest.fn(), remove: jest.fn()}
   const store = new DeploymentStore(persistence)

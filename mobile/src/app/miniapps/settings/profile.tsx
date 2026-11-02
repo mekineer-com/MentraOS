@@ -143,6 +143,14 @@ export default function ProfileSettingsPage() {
 
   const handleSignOut = async () => {
     try {
+      store.beginAccountReset()
+    } catch (error) {
+      showAlert(translate("common:error"), error instanceof Error ? error.message : String(error), [
+        {text: translate("common:ok")},
+      ])
+      return
+    }
+    try {
       console.log("Profile: Starting sign-out process")
       setIsSigningOut(true)
 
@@ -204,6 +212,8 @@ export default function ProfileSettingsPage() {
           onPress: () => replaceAll("/auth/start"),
         },
       ])
+    } finally {
+      store.endAccountReset()
     }
   }
 

@@ -221,7 +221,6 @@ describe("existing namespace adoption", () => {
     ],
     ["account profile alone", {"mentra.account.userProfile": JSON.stringify({id: coreId})}],
     ["lookalike suffix", {[`${profileKey(coreId)}:backup`]: irisProfile}],
-    ["lookalike prefix", {[`backup_${profileKey(coreId)}`]: irisProfile}],
     ["empty namespace", {[profileKey("")]: irisProfile}],
     ["blank cache despite usable Iris", {"mentra.localMiniapp.userId": "", [profileKey(coreId)]: irisProfile}],
     ["whitespace cache", {"mentra.localMiniapp.userId": ` ${coreId}`}],
@@ -265,4 +264,17 @@ describe("existing namespace adoption", () => {
       expect(rawSnapshot()).toEqual(before)
     },
   )
+
+  it("does not adopt a backup key as the identity of an explicit fresh profile", () => {
+    storage.save(`backup_${profileKey(coreId)}`, irisProfile)
+    const before = rawSnapshot()
+    expect(resolveExistingLocalUserId()).toMatch(/^local-/)
+    expect(rawSnapshot()).toEqual(before)
+  })
+
+  it("does not create a fresh profile over committed files without metadata", () => {
+    mockDirectoryEntries = {mentra_blobs: ["orphaned-file"]}
+    expect(() => resolveExistingLocalUserId()).toThrow("Nothing was changed")
+    expect(storage.getAllKeys()).toEqual([])
+  })
 })

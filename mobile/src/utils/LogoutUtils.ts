@@ -1,6 +1,7 @@
 import {SessionRevocationError} from "@mentra/cloud-client"
 import {engine} from "@mentra/engine"
 import * as Application from "expo-application"
+import {Directory, Paths} from "expo-file-system"
 
 import {OPENALMA_ADDRESS_KEY, OPENALMA_HOST_PACKAGE} from "@/effects/irisUpdateOffer"
 import mantle from "@/services/MantleManager"
@@ -85,7 +86,7 @@ export class LogoutUtils {
       console.log(`${this.TAG}: Complete logout process finished successfully`)
     } catch (error) {
       console.error(`${this.TAG}: Error during logout process:`, error)
-      // Continue with cleanup even if some steps fail
+      throw error
     } finally {
       deploymentStore.endAccountReset()
     }
@@ -173,7 +174,7 @@ export class LogoutUtils {
   }
 
   /**
-   * Clear all app-specific settings from AsyncStorage
+   * Clear app settings and committed miniapp files.
    */
   private static async clearAppSettings(): Promise<void> {
     console.log(`${this.TAG}: Clearing app settings...`)
@@ -183,6 +184,9 @@ export class LogoutUtils {
       const address = Application.applicationId === OPENALMA_HOST_PACKAGE
         ? storage.load<string>(OPENALMA_ADDRESS_KEY)
         : null
+      // Remove committed files before discarding their lookup metadata.
+      const blobs = new Directory(Paths.document, "mentra_blobs")
+      if (blobs.exists) blobs.delete()
       engine.settings.resetAllLocal()
       storage.clearAll()
       if (address?.is_ok()) {
@@ -191,6 +195,7 @@ export class LogoutUtils {
       }
     } catch (error) {
       console.error(`${this.TAG}: Error clearing app settings:`, error)
+      throw error
     }
   }
 

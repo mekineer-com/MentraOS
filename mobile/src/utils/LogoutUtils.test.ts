@@ -7,6 +7,20 @@ import {engine} from "@mentra/engine"
 import {deploymentStore} from "@/services/deployment/store"
 import {cloudClient} from "@/services/cloudClient"
 
+let mockDirectories: Record<string, string[]> = {}
+let mockDeleteError: Error | undefined
+jest.mock("expo-file-system", () => ({
+  Paths: {document: "file:///disposable/"},
+  Directory: jest.fn((_root: unknown, name: string) => ({
+    get exists() { return name in mockDirectories },
+    list: () => mockDirectories[name] ?? [],
+    delete: () => {
+      if (mockDeleteError) throw mockDeleteError
+      delete mockDirectories[name]
+    },
+  })),
+}))
+
 jest.mock("expo-application", () => ({applicationId: "com.mentra.mentra.openalma"}))
 jest.mock("@mentra/cloud-client", () => ({SessionRevocationError: class extends Error {}}))
 jest.mock("@mentra/engine", () => ({
@@ -32,6 +46,8 @@ jest.mock("@/utils/settleFrame", () => ({settleFrame: jest.fn(async () => {})}))
 
 beforeEach(() => {
   storage.clearAll()
+  mockDirectories = {mentra_blobs: ["committed-photo.jpg"], lmas: ["installed-app/index.js"]}
+  mockDeleteError = undefined
   jest.spyOn(console, "log").mockImplementation(() => {})
 })
 afterEach(() => jest.restoreAllMocks())
@@ -54,6 +70,18 @@ it.each([false, true])("keeps only the fork address through logout (skipAuthSign
   expect(storage.load<string>(OPENALMA_ADDRESS_KEY).value).toBe("http://192.0.2.10:8099")
   expect(storage.getAllKeys()).toEqual([OPENALMA_ADDRESS_KEY])
   expect(await LogoutUtils.verifyLogoutSuccess()).toBe(true)
+  expect(mockDirectories).toEqual({lmas: ["installed-app/index.js"]})
+})
+
+it("reports failed file deletion without discarding the file metadata", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {})
+  storage.save("mentraos_blobmeta_fictional_com.example.app_image", {fileName: "committed-photo.jpg"})
+  mockDeleteError = new Error("Fictional file deletion failure")
+  await expect(LogoutUtils.performCompleteLogout()).rejects.toThrow("Fictional file deletion failure")
+  expect(storage.load("mentraos_blobmeta_fictional_com.example.app_image").is_ok()).toBe(true)
+  expect(mockDirectories.mentra_blobs).toEqual(["committed-photo.jpg"])
+  deploymentStore.beginAccountReset()
+  deploymentStore.endAccountReset()
 })
 
 it.each([OPENALMA_HOST_PACKAGE, "com.mentra.mentra"])(
@@ -108,4 +136,5 @@ it("rejects destructive logout after scheduling without clearing data or calling
   expect(cloudClient.clearAuthSession).not.toHaveBeenCalled()
   expect(engine.glasses.disconnect).not.toHaveBeenCalled()
   expect(engine.stop).not.toHaveBeenCalled()
+  expect(mockDirectories.mentra_blobs).toEqual(["committed-photo.jpg"])
 })

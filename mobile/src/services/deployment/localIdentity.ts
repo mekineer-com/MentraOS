@@ -19,7 +19,7 @@ export function isStorageUserId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.trim() === value
 }
 
-/** Select existing data offline; account identity and OpenAlma ownership are separate. */
+/** Explicit local choice: preserve a namespace, or create one only without account/app data. */
 export function resolveExistingLocalUserId(): string {
   const keys = storage.getAllKeys()
   const read = (key: string): unknown => {
@@ -53,14 +53,14 @@ export function resolveExistingLocalUserId(): string {
     ),
   ]
   if (
-    (cached === undefined && (scopes.some((id) => !isStorageUserId(id)) || scopes.length > 1)) ||
+    (cached === undefined && scopes.length > 1) ||
     (cached !== undefined && scopes.length > 0 && !scopes.includes(cached))
   ) {
     throw new Error(
       "Saved app data points to more than one identity. Nothing was changed. Ask for help before switching.",
     )
   }
-  const selected = cached ?? scopes[0]
+  const selected = cached ?? scopes[0] ?? createFreshLocalUserId(true)
   if (!isStorageUserId(selected)) throw new Error("No saved app-data identity is available. Nothing was changed.")
   if (accountId !== undefined && accountId !== selected) {
     throw new Error(
@@ -82,24 +82,25 @@ function randomUuid(): string {
     .join("")}-${hex.slice(10, 16).join("")}`
 }
 
-/** No surviving profile/data means a new namespace, never adoption of an old one. */
-export function createFreshLocalUserId(): string | null {
+/** An explicit choice may reuse installed code/settings, never account or miniapp data. */
+export function createFreshLocalUserId(explicitRequest = false): string | null {
   if (Platform.OS !== "android" || !isOpenAlmaHost()) return null
 
   // These stores deliberately survive account logout/default-store clearing.
-  for (const id of ["mentra-cloud-v2", "mentra-miniapp-installations"]) {
-    if (createMMKV({id}).getAllKeys().length > 0) return null
+  if (!explicitRequest) {
+    for (const id of ["mentra-cloud-v2", "mentra-miniapp-installations"]) {
+      if (createMMKV({id}).getAllKeys().length > 0) return null
+    }
   }
 
   const keys = storage.getAllKeys()
   if (
     keys.some(
       (key) =>
-        key === "mentra.deployment.active.v1" ||
+        (!explicitRequest &&
+          ["mentra.deployment.active.v1", "openalma.installed-offer", "openalma.server-address"].includes(key)) ||
         key === "mentra.localMiniapp.userId" ||
         key === "authing_session" ||
-        key === "openalma.installed-offer" ||
-        key === "openalma.server-address" ||
         key.startsWith("mentra.account.") ||
         key.startsWith("supabase.auth.") ||
         key.startsWith("mentraos_localstorage_") ||
@@ -109,18 +110,20 @@ export function createFreshLocalUserId(): string | null {
     return null
   }
 
-  for (const key of PROFILE_SETTINGS) {
-    if (!keys.includes(key)) continue
-    const result = storage.load<unknown>(key)
-    if (result.is_error()) return null
-    const value = result.value
-    if (key === "onboarding_completed" ? value !== false : typeof value !== "string" || value.trim() !== "") {
-      return null
+  if (!explicitRequest) {
+    for (const key of PROFILE_SETTINGS) {
+      if (!keys.includes(key)) continue
+      const result = storage.load<unknown>(key)
+      if (result.is_error()) return null
+      const value = result.value
+      if (key === "onboarding_completed" ? value !== false : typeof value !== "string" || value.trim() !== "") {
+        return null
+      }
     }
   }
 
   // Look without creating directories or inferring an owner from sanitized names.
-  for (const name of ["mentra_blobs", "lmas"]) {
+  for (const name of explicitRequest ? ["mentra_blobs"] : ["mentra_blobs", "lmas"]) {
     const directory = new Directory(Paths.document, name)
     if (directory.exists && directory.list().length > 0) return null
   }
