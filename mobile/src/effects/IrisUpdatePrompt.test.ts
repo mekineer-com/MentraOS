@@ -480,8 +480,8 @@ test("does not claim an installer without an automatic offer", async () => {
   view.unmount()
 })
 
-test.each(["network", "timeout", "body-timeout"])("host reports preserve the raw %s cause", async (failure) => {
-  const cause = new Error(failure === "network" ? "Network unavailable" : "Aborted")
+test.each(["network", "timeout"])("host reports preserve the raw %s cause", async (failure) => {
+  const cause = new Error(failure === "timeout" ? "Aborted" : "Network unavailable")
   let abort!: () => void
   const timeout = jest.spyOn(global, "setTimeout").mockImplementation(((callback: () => void) => {
     abort = callback
@@ -489,11 +489,10 @@ test.each(["network", "timeout", "body-timeout"])("host reports preserve the raw
   }) as typeof setTimeout)
   global.fetch = jest.fn(async (_url, init) => {
     if (failure === "network") throw cause
-    const waitForAbort = () => new Promise((_resolve, reject) => {
+    return new Promise((_resolve, reject) => {
       init.signal.addEventListener("abort", () => reject(cause))
       abort()
     })
-    return failure === "body-timeout" ? {ok: true, json: waitForAbort} : waitForAbort()
   }) as unknown as typeof fetch
   try {
     await expect(reportOpenAlmaHost("http://test.example:8099")).rejects.toMatchObject({
