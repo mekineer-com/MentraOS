@@ -10,7 +10,7 @@ import {VARIANT_RE, resolveAndroidPackageName} from "./android-package-name.cjs"
 import {withDebugAbiFilters} from "./android-abi-filters.mjs"
 import {CLOUDS} from "../../.github/scripts/prepare-mobile-release-env.mjs"
 import {parsePinnedEnv} from "./local-build-number.mjs"
-import {familyBuildNumberPrefix, BUILD_NUMBER_MAX_SEQUENCE, nonReleaseBuildNumber} from "../../.github/scripts/release-family.mjs"
+import {buildNumberBelongsTo, familyBuildNumberWindow, familyBuildNumberPrefix, BUILD_NUMBER_MAX_SEQUENCE, nonReleaseBuildNumber} from "../../.github/scripts/release-family.mjs"
 
 const require = createRequire(import.meta.url)
 const fork = "com.mentra.mentra.openalma"
@@ -160,7 +160,7 @@ async function runRelease({name, install, gradleJvmArgs, env = {}, loadedEnv = {
       }
       if (name === "../../.github/scripts/prepare-mobile-release-env.mjs") return {CLOUDS}
       if (name === "./local-build-number.mjs") return {parsePinnedEnv}
-      if (name === "../../.github/scripts/release-family.mjs") return {familyBuildNumberPrefix, BUILD_NUMBER_MAX_SEQUENCE}
+      if (name === "../../.github/scripts/release-family.mjs") return {buildNumberBelongsTo, familyBuildNumberWindow}
       throw new Error(`unexpected module: ${name}`)
     },
   })

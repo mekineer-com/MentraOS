@@ -163,15 +163,20 @@ describe("DeviceEventRouter", () => {
     expect(fwdSpy).toHaveBeenCalledWith("button_press", expect.objectContaining({buttonId: "main"}))
   })
 
-  it("forwards local_transcription to local miniapps (transcription:<lang>) when STT fallback is active", () => {
+  it.each([
+    {transcribeLanguage: "fr-FR"},
+    {language: "fr-FR"},
+    {transcribeLanguage: "fr-FR", language: "en-US"},
+  ])("uses native transcript language rather than the first subscriber's auto language: %j", (language) => {
     jest.spyOn(localSttFallbackCoordinator, "isActive").mockReturnValue(true)
+    jest.spyOn(localSttFallbackCoordinator, "getActiveLanguage").mockReturnValue("auto")
     const fwdSpy = jest.spyOn(localMiniappRuntime, "forwardEvent")
     fwdSpy.mockClear()
     emitBluetoothSdkEvent("local_transcription", {
       type: "local_transcription",
       text: "hello",
       isFinal: true,
-      transcribeLanguage: "fr-FR",
+      ...language,
     })
     expect(fwdSpy).toHaveBeenCalledWith("transcription:fr-FR", expect.objectContaining({text: "hello"}), "local")
   })

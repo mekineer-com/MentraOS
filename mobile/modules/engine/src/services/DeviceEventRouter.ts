@@ -215,7 +215,7 @@ export function startDeviceEventRouter(): void {
   subs.push(
     BluetoothSdk.addListener("local_transcription", (event) => {
       if (!localSttFallbackCoordinator.isActive()) return
-      const lang = event.transcribeLanguage ?? localSttFallbackCoordinator.getActiveLanguage() ?? "en-US"
+      const lang = event.transcribeLanguage ?? event.language ?? localSttFallbackCoordinator.getActiveLanguage() ?? "en-US"
       localMiniappRuntime.forwardEvent(`transcription:${lang}`, event, "local")
     }),
   )

@@ -177,8 +177,7 @@ export class MentraUIRouter {
    * The router also pushes a UI_OPEN envelope to the background side
    * once the WebView signals ready (see {@link routeFromWebView}).
    * Calling bindWebView on a packageName that already has a binding
-   * replaces the previous one (defensive — should not happen in
-   * practice because only one WebView is open at a time). The returned cleanup
+   * replaces the previous one when view lifetimes overlap. The returned cleanup
    * releases only this binding, never a newer replacement.
    */
   bindWebView(packageName: string, injectFn: MentraUIInjectFn): () => void {

@@ -2,6 +2,7 @@
 
 import STTModelManager from "./STTModelManager"
 import TTSModelManager from "./TTSModelManager"
+import localSttFallbackCoordinator from "./LocalSttFallbackCoordinator"
 
 export type DownloadStage = "idle" | "downloading" | "extracting" | "complete" | "failed"
 
@@ -94,9 +95,11 @@ class OfflineSpeechModelService {
 
   async ensureSttModel(): Promise<void> {
     if (this.sttPromise) return this.sttPromise
-    this.sttPromise = this.ensureSttModelInner().finally(() => {
-      this.sttPromise = null
-    })
+    this.sttPromise = this.ensureSttModelInner()
+      .then(() => localSttFallbackCoordinator.reconcile())
+      .finally(() => {
+        this.sttPromise = null
+      })
     return this.sttPromise
   }
 

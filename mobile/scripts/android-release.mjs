@@ -8,7 +8,7 @@ import {syncAutolinkingCache} from './clear-autolinking-cache.mjs';
 import {VARIANT_RE, resolveAndroidPackageName} from './android-package-name.cjs';
 import {CLOUDS} from '../../.github/scripts/prepare-mobile-release-env.mjs';
 import {parsePinnedEnv} from './local-build-number.mjs';
-import {familyBuildNumberPrefix, BUILD_NUMBER_MAX_SEQUENCE} from '../../.github/scripts/release-family.mjs';
+import {buildNumberBelongsTo, familyBuildNumberWindow} from '../../.github/scripts/release-family.mjs';
 
 // build only for real devices new arch:
 process.env.ORG_GRADLE_PROJECT_reactNativeArchitectures = 'arm64-v8a'
@@ -47,9 +47,9 @@ try {
   if (isOpenAlmaBuild) {
     const {version} = JSON.parse(await readFile('../package.json', 'utf-8'))
     releaseBuildNumber = parsePinnedEnv(process.env.MENTRAOS_PINNED_BUILD_NUMBER)
-    const prefix = familyBuildNumberPrefix(version)
-    if (releaseBuildNumber === null || releaseBuildNumber <= prefix || releaseBuildNumber > prefix + BUILD_NUMBER_MAX_SEQUENCE) {
-      throw new Error(`OpenAlma publication requires an explicitly allocated MENTRAOS_PINNED_BUILD_NUMBER in ${prefix + 1}..${prefix + BUILD_NUMBER_MAX_SEQUENCE}; use a number above the last published fork build`)
+    if (!buildNumberBelongsTo(version, releaseBuildNumber)) {
+      const {first, last} = familyBuildNumberWindow(version)
+      throw new Error(`OpenAlma publication requires an explicitly allocated MENTRAOS_PINNED_BUILD_NUMBER in ${first}..${last}; use a number above the last published fork build`)
     }
     process.env.MENTRAOS_PINNED_BUILD_NUMBER = String(releaseBuildNumber)
     if (!process.env.MENTRA_COORDINATED_RELEASE_CHANNEL && !process.env.MENTRAOS_NATIVE_MARKETING_VERSION) {
@@ -121,10 +121,10 @@ try {
   if (isOpenAlmaBuild) {
     const metadata = JSON.parse(await readFile('android/app/build/outputs/apk/release/output-metadata.json', 'utf-8'))
     const apk = metadata.elements?.find((entry) => entry.outputFile === 'app-release.apk')
-    if (metadata.applicationId !== forkPackage || !apk || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(apk.versionName) || !Number.isSafeInteger(apk.versionCode) || apk.versionCode < 1) {
+    if (metadata.applicationId !== forkPackage || !apk || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(apk.versionName)) {
       throw new Error('Invalid OpenAlma release APK identity or version metadata')
     }
-    if (releaseBuildNumber !== null && apk.versionCode !== releaseBuildNumber) {
+    if (apk.versionCode !== releaseBuildNumber) {
       throw new Error('OpenAlma release APK build number does not match MENTRAOS_PINNED_BUILD_NUMBER')
     }
     const publicationPath = `android/app/build/outputs/apk/release/OpenAlma-Mentra-${apk.versionName}-${apk.versionCode}.apk`

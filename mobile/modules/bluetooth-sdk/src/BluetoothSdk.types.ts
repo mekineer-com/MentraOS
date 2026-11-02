@@ -104,6 +104,7 @@ export type LocalTranscriptionEvent = {
   text: string
   isFinal?: boolean
   transcribeLanguage?: string
+  language?: string
 }
 
 export type LogEvent = {

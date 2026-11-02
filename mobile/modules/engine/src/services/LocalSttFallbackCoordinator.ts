@@ -93,7 +93,7 @@ class LocalSttFallbackCoordinator {
    */
   onCloudTranscript(): void {}
 
-  private async reconcile(): Promise<void> {
+  async reconcile(): Promise<void> {
     this.attachCloudAdapterIfReady()
     const shouldBeActive = this.shouldUseLocalStt()
     if (shouldBeActive && !this.localActive) {
