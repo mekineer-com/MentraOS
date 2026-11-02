@@ -24,11 +24,6 @@ export abstract class AuthClient {
     return Res.error_async(new Error("Method not implemented"))
   }
 
-  /** Exchange an email confirmation's provider token for a Mentra session. */
-  public completeSignupVerification(_accessToken: string): AsyncResult<void, Error> {
-    return Res.error_async(new Error("Method not implemented"))
-  }
-
   public signInWithPassword(_params: {email: string; password: string}): AsyncResult<MentraSigninResponse, Error> {
     return Res.error_async(new Error("Method not implemented"))
   }
@@ -65,10 +60,6 @@ export abstract class AuthClient {
   }
 
   public getSession(): AsyncResult<MentraAuthSession, Error> {
-    return Res.error_async(new Error("Method not implemented"))
-  }
-
-  public updateSessionWithTokens(_tokens: {access_token: string; refresh_token: string}): AsyncResult<void, Error> {
     return Res.error_async(new Error("Method not implemented"))
   }
 

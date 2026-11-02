@@ -11,14 +11,20 @@ const mockReplace = jest.fn()
 const mockPush = jest.fn()
 const mockCompleteOAuthHandoff = jest.fn()
 const mockCompleteSignupVerification = jest.fn()
+const mockUpdateSessionWithTokens = jest.fn()
+const mockWorkspaceSession = jest.fn()
 const mockShowAlert = jest.fn()
 let mockPendingRoute: string | null = null
 let mockLocalProfile = false
-jest.mock("expo-router", () => ({usePathname: () => "/"}))
+let mockPathname = "/miniapps/settings/main"
+let mockCurrentRoute: string | null | undefined
+let mockWorkspace = false
+jest.mock("expo-router", () => ({usePathname: () => mockPathname}))
 
 jest.mock("@/services/deployment", () => ({
-  deploymentStore: {getActive: () => ({kind: "consumer", ...(mockLocalProfile ? {localUserId: "local-fictional"} : {})})},
+  deploymentStore: {getActive: () => ({kind: mockWorkspace ? "workspace" : "consumer", ...(mockLocalProfile ? {localUserId: "local-fictional"} : {})})},
   isLocalConsumer: (deployment: {localUserId?: string}) => Boolean(deployment.localUserId),
+  createDeploymentAuthProvider: () => ({getSession: () => mockWorkspaceSession()}),
 }))
 
 jest.mock("expo-linking", () => ({
@@ -45,6 +51,7 @@ jest.mock("@/stores/navigation", () => ({
         mockPendingRoute = url
       },
       getPendingRoute: () => mockPendingRoute,
+      getCurrentRoute: () => mockCurrentRoute === undefined ? mockPathname : mockCurrentRoute,
     }),
   },
 }))
@@ -54,6 +61,7 @@ jest.mock("@/utils/auth/authClient", () => ({
     getSession: jest.fn(async () => ({is_error: () => false, value: {token: undefined}})),
     completeOAuthHandoff: (...args: unknown[]) => mockCompleteOAuthHandoff(...args),
     completeSignupVerification: (...args: unknown[]) => mockCompleteSignupVerification(...args),
+    updateSessionWithTokens: (...args: unknown[]) => mockUpdateSessionWithTokens(...args),
   },
 }))
 
@@ -74,6 +82,10 @@ beforeEach(() => {
   mockCompleteSignupVerification.mockResolvedValue({is_error: () => false})
   mockPendingRoute = null
   mockLocalProfile = false
+  mockWorkspace = false
+  mockPathname = "/miniapps/settings/main"
+  mockCurrentRoute = undefined
+  mockWorkspaceSession.mockResolvedValue(null)
   jest.mocked(Linking.getInitialURL).mockResolvedValue(null)
   ;(mentraAuth.getSession as jest.Mock).mockResolvedValue({is_error: () => false, value: {token: undefined}})
 })
@@ -117,8 +129,6 @@ it.each(appLinks)("consumes a fast startup replay exactly once: %s", async url =
   })
   expect(mockPendingRoute).toBe(url)
   expect(mockPush).not.toHaveBeenCalled()
-  // InitScreen consumes the pending route before replaying it.
-  mockPendingRoute = null
   await act(async () => {
     await processUrl(url, false, true)
     await jest.advanceTimersByTimeAsync(1000)
@@ -147,9 +157,9 @@ it.each([appLinks[3], appLinks[4]])("defers app info and claims concurrent sign-
   let authenticate!: (value: unknown) => void
   ;(mentraAuth.getSession as jest.Mock).mockReturnValue(new Promise(resolve => { authenticate = resolve }))
   let replay!: Promise<void>
-  mockPendingRoute = null
   await act(async () => {
     replay = processUrl(pending, false, true)
+    await jest.advanceTimersByTimeAsync(3500)
     await processUrl(pending, false, true)
     await processUrl(url)
     authenticate({is_error: () => false, value: {token: "fictional-token"}})
@@ -260,6 +270,118 @@ it.each(["com.mentra://unsupported-feature", "/unsupported-feature", "not a URL"
   },
 )
 
+it.each([
+  ["com.mentra://settings", "/miniapps/settings/main"],
+  ["com.mentra://miniapps/settings/theme", "/miniapps/settings/appearance"],
+  ["com.mentra://miniapps/settings/unknown", "/miniapps/settings/main"],
+  ["com.mentra://miniapps/settings/developer", "/miniapps/settings/main"],
+  ["com.mentra://miniapps/settings/stress-test?autorun=1&url=https%3A%2F%2Fexample.invalid", "/miniapps/settings/stress-test"],
+  ["com.mentra://pairing/wifi-setup", "/wifi/scan"],
+])("opens a current destination for %s", async (url, destination) => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => { await processUrl(url) })
+  expect(mockPush).toHaveBeenCalledWith(destination)
+})
+
+it.each(["/glasses", "/pairing", "/pairing/guide", "/pairing/bluetooth", "/pairing/prep", "/mirror/gallery", "/mirror/video/fictional", "/search?q=fictional"])(
+  "rejects a removed destination without navigating: %s", async path => {
+    mockLocalProfile = true
+    render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => { await processUrl(`com.mentra://${path.slice(1)}`) })
+    expect(mockShowAlert).toHaveBeenCalledWith("common:notAvailable", "common:unsupportedLink", [{text: "common:ok"}])
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockPendingRoute).toBeNull()
+  },
+)
+
+it.each([null, "/", "/onboarding/welcome", "/onboarding/os", "/pairing/prep", "/pairing/success"])(
+  "holds warm protected links until setup reaches Home from %s", async current => {
+    mockLocalProfile = true
+    mockPathname = current ?? "/"
+    mockCurrentRoute = current
+    const url = appLinks[0]
+    const tree = render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => { await processUrl(url) })
+    expect(mockPendingRoute).toBe(url)
+    expect(mockPush).not.toHaveBeenCalled()
+    mockPathname = "/home"
+    mockCurrentRoute = undefined
+    tree.rerender(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => {})
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+    expect(mockPendingRoute).toBeNull()
+  },
+)
+
+it("does not replay at transient Home while the pairing flow has already pushed its next setup screen", async () => {
+  mockLocalProfile = true
+  mockPathname = "/home"
+  mockCurrentRoute = "/onboarding/os"
+  mockPendingRoute = appLinks[0]
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {})
+  expect(mockPendingRoute).toBe(appLinks[0])
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it.each([false, true])("uses workspace authentication rather than the consumer account (signed in=%s)", async signedIn => {
+  mockWorkspace = true
+  mockWorkspaceSession.mockResolvedValue(signedIn ? {accessToken: "fictional-workspace-token"} : null)
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    await processUrl(appLinks[0])
+    await jest.advanceTimersByTimeAsync(100)
+  })
+  expect(mentraAuth.getSession).not.toHaveBeenCalled()
+  expect(mockWorkspaceSession).toHaveBeenCalledTimes(1)
+  if (signedIn) {
+    expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+    expect(mockReplace).not.toHaveBeenCalled()
+  } else {
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(mockReplace).toHaveBeenCalledWith("/auth/workspace-signin")
+    expect(mockPendingRoute).toBe(appLinks[0])
+  }
+})
+
+it.each([false, true])("never adopts reset-link tokens (cold start=%s)", async initial => {
+  ;(mentraAuth.getSession as jest.Mock).mockResolvedValue({is_error: () => false, value: {token: "fictional-owner-token"}})
+  const url = "com.mentra://auth/reset-password#access_token=other-access&refresh_token=other-refresh&type=recovery"
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    const processing = processUrl(url, initial)
+    await jest.advanceTimersByTimeAsync(1000)
+    await processing
+  })
+  expect(mockUpdateSessionWithTokens).not.toHaveBeenCalled()
+  expect(mockReplace).toHaveBeenCalledWith("/auth/start?authError=invalid_reset_link")
+})
+
+it.each(["callback", "reset-password"])("keeps %s error text within its query parameter", async route => {
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => {
+    await processUrl(`com.mentra://auth/${route}#error_code=expired%26extra%3Dvalue`)
+  })
+  expect(mockReplace).toHaveBeenCalledWith("/auth/start?authError=expired%26extra%3Dvalue")
+})
+
+it.each(["com.fictional.reader&appName=Other", "com.fictional.reader%26appName%3DOther"])("keeps link-supplied app identifiers within their query parameter: %s", async packageName => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => { await processUrl(`com.mentra://apps/${packageName}`) })
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader%26appName%3DOther")
+})
+
+it("decodes escaped package-name characters exactly once", async () => {
+  mockLocalProfile = true
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+  await act(async () => { await processUrl("com.mentra://apps/com%2Efictional%2Ereader") })
+  expect(mockPush).toHaveBeenCalledWith("/applet/settings?packageName=com.fictional.reader")
+})
+
 it("does not restore an account or exchange auth links for a local profile", async () => {
   mockLocalProfile = true
   render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
@@ -275,15 +397,15 @@ it("does not restore an account or exchange auth links for a local profile", asy
   expect(mockPush).not.toHaveBeenCalled()
 })
 
-it("admits local home and pairing links without asking Mentra for a session", async () => {
+it("admits local home and supported pairing links without asking Mentra for a session", async () => {
   mockLocalProfile = true
   render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
   await act(async () => {
     await processUrl("com.mentra://home")
-    await processUrl("com.mentra://pairing/guide")
+    await processUrl("com.mentra://pairing/select-glasses")
   })
   expect(mockReplaceAll).toHaveBeenCalledWith("/home")
-  expect(mockPush).toHaveBeenCalledWith("/pairing/guide")
+  expect(mockPush).toHaveBeenCalledWith("/pairing/select-glasses-model")
   expect(mentraAuth.getSession).not.toHaveBeenCalled()
 })
 
@@ -355,64 +477,19 @@ it("removes its native URL subscription on unmount", () => {
   expect(subscription.remove).toHaveBeenCalledTimes(1)
 })
 
-const signupCallback = "com.mentra://auth/callback#access_token=signup-token&refresh_token=provider-refresh&type=signup"
-
-it("waits for signup sign-in before navigating and ignores duplicate callbacks", async () => {
-  let finish!: (result: {is_error: () => boolean}) => void
-  mockCompleteSignupVerification.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve
-    }),
-  )
-  render(
-    <DeeplinkProvider>
-      <Probe />
-    </DeeplinkProvider>,
-  )
-  let processing!: Promise<void>
+it.each([false, true])("requires normal sign-in after email verification (cold start=%s)", async initial => {
+  const url = "com.mentra://auth/callback#access_token=signup-token&refresh_token=provider-refresh&type=signup"
+  if (initial) jest.mocked(Linking.getInitialURL).mockResolvedValue(url)
+  render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
   await act(async () => {
-    processing = processUrl(signupCallback)
-  })
-  expect(mockCompleteSignupVerification).toHaveBeenCalledWith("signup-token")
-  expect(mockReplaceAll).not.toHaveBeenCalled()
-  await act(async () => {
-    finish({is_error: () => false})
-    await processing
-    await processUrl(signupCallback)
-  })
-  expect(mockCompleteSignupVerification).toHaveBeenCalledTimes(1)
-  expect(mockReplaceAll).toHaveBeenCalledWith("/")
-  expect(mockSetSplashEnabled).toHaveBeenLastCalledWith(false)
-})
-
-it("completes a signup link that launches the app", async () => {
-  jest.mocked(Linking.getInitialURL).mockResolvedValue(signupCallback)
-  render(
-    <DeeplinkProvider>
-      <Probe />
-    </DeeplinkProvider>,
-  )
-  await act(async () => {
-    await Promise.resolve()
-  })
-  await act(async () => {
+    if (!initial) await processUrl(url)
     await jest.runAllTimersAsync()
+    await processUrl(url)
   })
-  expect(mockCompleteSignupVerification).toHaveBeenCalledWith("signup-token")
-  expect(mockReplaceAll).toHaveBeenCalledWith("/")
-})
-
-it("shows a login error when signup exchange fails", async () => {
-  mockCompleteSignupVerification.mockResolvedValue({is_error: () => true, error: new Error("expired")})
-  render(
-    <DeeplinkProvider>
-      <Probe />
-    </DeeplinkProvider>,
-  )
-  await act(async () => {
-    await processUrl(signupCallback)
-  })
-  expect(mockReplace).toHaveBeenCalledWith("/auth/start?authError=invalid_grant")
+  expect(mockCompleteSignupVerification).not.toHaveBeenCalled()
+  expect(mockUpdateSessionWithTokens).not.toHaveBeenCalled()
+  expect(mockReplace).toHaveBeenCalledTimes(1)
+  expect(mockReplace).toHaveBeenCalledWith("/auth/start")
   expect(mockReplaceAll).not.toHaveBeenCalled()
   expect(mockSetSplashEnabled).toHaveBeenLastCalledWith(false)
 })

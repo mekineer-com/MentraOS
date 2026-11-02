@@ -2,12 +2,12 @@ import * as Linking from "expo-linking"
 import * as WebBrowser from "expo-web-browser"
 import {usePathname} from "expo-router"
 import {FC, ReactNode, createContext, useContext, useEffect, useRef} from "react"
-import {AppState, Platform} from "react-native"
+import {AppState} from "react-native"
 
 import {useSplashLoader} from "@/contexts/SplashLoaderProvider"
 import mentraAuth from "@/utils/auth/authClient"
-import {deploymentStore, isLocalConsumer} from "@/services/deployment"
-import {BgTimer, glassesMicProbe, parseMicProbeParams} from "@mentra/engine"
+import {createDeploymentAuthProvider, deploymentStore, isLocalConsumer} from "@/services/deployment"
+import {glassesMicProbe, parseMicProbeParams} from "@mentra/engine"
 import {useNavigationStore} from "@/stores/navigation"
 import {translate} from "@/i18n"
 import showAlert from "@/utils/AlertUtils"
@@ -69,7 +69,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     pattern: "/settings",
     handler: (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
-      nav.push("/miniapps/settings")
+      nav.push("/miniapps/settings/main")
     },
     requiresAuth: true,
   },
@@ -82,8 +82,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
       const sectionRoutes: Record<string, string> = {
         "profile": "/miniapps/settings/profile",
         "privacy": "/miniapps/settings/privacy",
-        "developer": "/miniapps/settings/developer",
-        "theme": "/miniapps/settings/theme",
+        "theme": "/miniapps/settings/appearance",
         "change-password": "/miniapps/settings/change-password",
         "data-export": "/miniapps/settings/data-export",
         "dashboard": "/miniapps/settings/dashboard",
@@ -91,32 +90,12 @@ const deepLinkRoutes: DeepLinkRoute[] = [
         "stress-test": "/miniapps/settings/stress-test",
       }
 
-      const route = sectionRoutes[section]
-      if (route) {
-        // Pass through query params — stress-test uses them
-        const qsKeys = ["mb", "n", "autorun", "url", "jsc"]
-        const qs = qsKeys
-          .filter((k) => params[k] != null)
-          .map((k) => `${k}=${encodeURIComponent(params[k])}`)
-          .join("&")
-        const fullRoute = qs ? `${route}?${qs}` : route
-        nav.push(fullRoute as any)
-      } else {
-        nav.push("/settings")
-      }
+      nav.push(sectionRoutes[section] ?? "/miniapps/settings/main")
     },
     requiresAuth: true,
   },
 
   // Glasses management routes
-  {
-    pattern: "/glasses",
-    handler: async (url: string, params: Record<string, string>) => {
-      const nav = useNavigationStore.getState()
-      nav.push("/glasses")
-    },
-    requiresAuth: true,
-  },
   {
     pattern: "/asg/gallery",
     handler: (url: string, params: Record<string, string>) => {
@@ -128,33 +107,18 @@ const deepLinkRoutes: DeepLinkRoute[] = [
 
   // Pairing routes
   {
-    pattern: "/pairing",
+    pattern: "/pairing/select-glasses",
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
-      nav.push("/pairing/guide")
+      nav.push("/pairing/select-glasses-model")
     },
     requiresAuth: true,
   },
   {
-    pattern: "/pairing/:step",
+    pattern: "/pairing/wifi-setup",
     handler: (url: string, params: Record<string, string>) => {
-      const {step} = params
       const nav = useNavigationStore.getState()
-
-      const pairingRoutes: Record<string, string> = {
-        "guide": "/pairing/guide",
-        "prep": "/pairing/prep",
-        "bluetooth": "/pairing/bluetooth",
-        "select-glasses": "/pairing/select-glasses-model",
-        "wifi-setup": "/wifi/scan",
-      }
-
-      const route = pairingRoutes[step]
-      if (route) {
-        nav.push(route as any)
-      } else {
-        nav.push("/pairing/guide")
-      }
+      nav.push("/wifi/scan")
     },
     requiresAuth: true,
   },
@@ -188,9 +152,6 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     pattern: "/auth/callback",
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
-      // console.log("[LOGIN DEBUG] params:", params)
-      // console.log("[LOGIN DEBUG] url:", url)
-
       const parseAuthParams = (url: string) => {
         const parts = url.split("#")
         if (parts.length < 2) return null
@@ -198,10 +159,6 @@ const deepLinkRoutes: DeepLinkRoute[] = [
         const params = new URLSearchParams(paramsString)
         return {
           access_token: params.get("access_token"),
-          refresh_token: params.get("refresh_token"),
-          token_type: params.get("token_type"),
-          expires_in: params.get("expires_in"),
-          type: params.get("type"), // signup, email_change, recovery, etc.
           // Error params (when link is expired/invalid)
           error: params.get("error"),
           error_code: params.get("error_code"),
@@ -237,64 +194,24 @@ const deepLinkRoutes: DeepLinkRoute[] = [
       const authParams = parseAuthParams(url)
 
       // Check if there's an error in the URL (e.g., expired verification link)
-      if (authParams?.error || authParams?.error_code) {
-        console.log("[LOGIN DEBUG] Error in auth callback:", authParams.error_code, authParams.error_description)
+      const authError = authParams?.error_code || authParams?.error
+      if (authError) {
         // Navigate to login with the error code so login screen can show the message
-        nav.replace(`/auth/start?authError=${authParams.error_code || authParams.error}`)
+        nav.replace(`/auth/start?authError=${encodeURIComponent(authError)}`)
         return
       }
 
-      if (authParams?.type === "signup" && authParams.access_token) {
-        const res = await mentraAuth.completeSignupVerification(authParams.access_token)
+      if (authParams?.access_token) {
+        // GoTrue verifies the email before redirecting here. A link's bearer
+        // token does not prove this phone intended to sign into that account.
         try {
           WebBrowser.dismissBrowser()
         } catch {
           // The confirmation link may have opened outside an in-app browser.
         }
-        if (res.is_error()) {
-          console.error("Email verification sign-in failed:", res.error)
-          nav.replace("/auth/start?authError=invalid_grant")
-          return
-        }
         nav.setAnimation("none")
-        nav.replaceAll("/")
+        nav.replace("/auth/start")
         return
-      }
-
-      if (authParams && authParams.access_token && authParams.refresh_token) {
-        // Fragment tokens come from GoTrue links (email verification, legacy
-        // magic links). They are SUPABASE tokens: adopting them as V2 tokens
-        // via updateSessionWithTokens would persist a broken session (every
-        // core call rejects them). The account backend never hands tokens over
-        // deep links, so just confirm the verification and route to login.
-        console.log("[LOGIN DEBUG] GoTrue fragment link (type:", authParams.type, ") — routing to login")
-        // Dismiss the WebView after successful authentication (non-blocking)
-        console.log("[LOGIN DEBUG] About to dismiss browser, platform:", Platform.OS)
-        try {
-          const dismissResult = WebBrowser.dismissBrowser()
-          console.log("[LOGIN DEBUG] dismissBrowser returned:", dismissResult, "type:", typeof dismissResult)
-          if (dismissResult && typeof dismissResult.catch === "function") {
-            dismissResult.catch(() => {
-              // Ignore errors - browser might not be open
-            })
-          }
-        } catch (dismissError) {
-          console.log("[LOGIN DEBUG] Error calling dismissBrowser:", dismissError)
-          // Ignore - browser might not be open or function might not exist
-        }
-
-        // The email is now verified server-side; the user signs in normally.
-        // Use replace() instead of replaceAll() to avoid POP_TO_TOP errors
-        // when the navigation stack is empty (coming back from browser).
-        BgTimer.setTimeout(() => {
-          try {
-            nav.setAnimation("none")
-            nav.replace("/auth/start")
-          } catch (navError) {
-            console.error("[LOGIN DEBUG] Error navigating to login:", navError)
-          }
-        }, 100)
-        return // Don't do the navigation below
       }
 
       // Check if this is an auth callback without tokens
@@ -314,76 +231,11 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     pattern: "/auth/reset-password",
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
-      console.log("[RESET PASSWORD DEBUG] Handling reset password deep link")
-      console.log("[RESET PASSWORD DEBUG] URL:", url)
-      console.log("[RESET PASSWORD DEBUG] Params:", params)
-
-      // Parse the auth parameters from the URL fragment
-      const parseAuthParams = (url: string) => {
-        const parts = url.split("#")
-        if (parts.length < 2) return null
-        const paramsString = parts[1]
-        const urlParams = new URLSearchParams(paramsString)
-        return {
-          access_token: urlParams.get("access_token"),
-          refresh_token: urlParams.get("refresh_token"),
-          type: urlParams.get("type"),
-          // Error params (when link is expired/invalid)
-          error: urlParams.get("error"),
-          error_code: urlParams.get("error_code"),
-          error_description: urlParams.get("error_description"),
-        }
-      }
-
-      const authParams = parseAuthParams(url)
-
-      // Check if there's an error in the URL (e.g., expired link)
-      if (authParams?.error || authParams?.error_code) {
-        console.log("[RESET PASSWORD DEBUG] Error in reset link:", authParams.error_code, authParams.error_description)
-        // Navigate to login with the error code so login screen can show the message
-        nav.replace(`/auth/start?authError=${authParams.error_code || authParams.error}`)
-        return
-      }
-
-      if (authParams && authParams.access_token && authParams.refresh_token && authParams.type === "recovery") {
-        // Set the recovery session
-        const res = await mentraAuth.updateSessionWithTokens({
-          access_token: authParams.access_token,
-          refresh_token: authParams.refresh_token,
-        })
-        if (res.is_error()) {
-          console.error("[RESET PASSWORD DEBUG] Error setting recovery session:", res.error)
-          nav.replace("/auth/start?authError=invalid_reset_link")
-          return
-        }
-
-        console.log("[RESET PASSWORD DEBUG] Recovery session set successfully")
-        // Navigate to the reset password screen
-        nav.replace("/auth/reset-password")
-      } else {
-        console.log("[RESET PASSWORD DEBUG] Missing required auth parameters for password reset")
-        nav.replace("/auth/start?authError=invalid_reset_link")
-      }
+      // Current recovery uses an emailed code, never a session supplied by a link.
+      const fragment = new URLSearchParams(url.split("#")[1] ?? "")
+      const error = fragment.get("error_code") || fragment.get("error") || "invalid_reset_link"
+      nav.replace(`/auth/start?authError=${encodeURIComponent(error)}`)
     },
-  },
-
-  // Mirror/Gallery routes
-  {
-    pattern: "/mirror/gallery",
-    handler: async (url: string, params: Record<string, string>) => {
-      const nav = useNavigationStore.getState()
-      nav.push("/mirror/gallery")
-    },
-    requiresAuth: true,
-  },
-  {
-    pattern: "/mirror/video/:videoId",
-    handler: async (url: string, params: Record<string, string>) => {
-      const nav = useNavigationStore.getState()
-      const {videoId} = params
-      nav.push(`/mirror/video-player?videoId=${videoId}`)
-    },
-    requiresAuth: true,
   },
 
   // Dev tooling: glasses LC3 microphone level probe (see engine GlassesMicProbe).
@@ -401,18 +253,6 @@ const deepLinkRoutes: DeepLinkRoute[] = [
       // glasses mic during login or leave an orphaned soak after go-home.
       void glassesMicProbe.start(options)
       nav.push(`/test/mic-probe?${query.toString()}` as any)
-    },
-    requiresAuth: true,
-  },
-
-  // Search routes
-  {
-    pattern: "/search",
-    handler: async (url: string, params: Record<string, string>) => {
-      const nav = useNavigationStore.getState()
-      const {q} = params
-      const route = q ? `/search/search?q=${encodeURIComponent(q)}` : "/search/search"
-      nav.push(route as any)
     },
     requiresAuth: true,
   },
@@ -441,7 +281,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
       const {packageName} = params
-      nav.push(`/applet/settings?packageName=${packageName}`)
+      nav.push(`/applet/settings?packageName=${encodeURIComponent(packageName)}`)
     },
     requiresAuth: true,
   },
@@ -450,7 +290,7 @@ const deepLinkRoutes: DeepLinkRoute[] = [
     handler: async (url: string, params: Record<string, string>) => {
       const nav = useNavigationStore.getState()
       const {packageName} = params
-      nav.push(`/applet/settings?packageName=${packageName}`)
+      nav.push(`/applet/settings?packageName=${encodeURIComponent(packageName)}`)
     },
     requiresAuth: true,
   },
@@ -469,7 +309,6 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
   const pathname = usePathname()
   const {setSplashEnabled} = useSplashLoader()
   const lastProcessed = useRef({url: null as string | null, time: 0})
-  const deferredUrl = useRef<string | null>(null)
   const processingUrls = useRef(new Set<string>())
   const initialUrlReady = useRef<Promise<void> | null>(null)
   const nav = useNavigationStore.getState()
@@ -478,8 +317,11 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     host: "apps.mentra.glass",
     routes: deepLinkRoutes,
     authCheckHandler: async () => {
-      if (isLocalConsumer(deploymentStore.getActive())) return true
-      // TODO: this is a hack when we should really be using the auth context:
+      const deployment = deploymentStore.getActive()
+      if (isLocalConsumer(deployment)) return true
+      if (deployment.kind === "workspace") {
+        return Boolean((await createDeploymentAuthProvider(deployment).getSession())?.accessToken)
+      }
       const res = await mentraAuth.getSession()
       if (res.is_error()) {
         return false
@@ -491,7 +333,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       return true
     },
     fallbackHandler: (url: string) => {
-      console.warn("Fallback handler called for URL:", url)
+      console.warn("Unsupported deep link")
       showAlert(translate("common:notAvailable"), translate("common:unsupportedLink"), [
         {text: translate("common:ok")},
       ])
@@ -506,7 +348,6 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     if (!initialUrlReady.current) {
       initialUrlReady.current = Linking.getInitialURL()
         .then((url) => {
-          console.log("@@@@@@@@@@@@@ INITIAL URL @@@@@@@@@@@@@@@", url)
           if (url) void processUrl(url, true)
         })
         .catch((error) => {
@@ -526,11 +367,13 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
     if (pathname !== "/home") return
     let active = true
     void waitForInitialUrl().then(() => {
-      if (!active) return
+      if (!active || nav.getCurrentRoute() !== "/home") return
       const pending = nav.getPendingRoute()
       if (!pending) return
       const parsed = new URL(pending.startsWith("/") ? "https://apps.mentra.glass" + pending : pending)
-      if (findMatchingRoute(parsed)?.requiresAuth) void processUrl(pending, false, true, () => active)
+      if (findMatchingRoute(parsed)?.requiresAuth) {
+        void processUrl(pending, false, true, () => active && nav.getCurrentRoute() === "/home")
+      }
     })
     return () => { active = false }
   }, [pathname])
@@ -577,7 +420,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
 
       if (patternPart.startsWith(":")) {
         const paramName = patternPart.slice(1)
-        params[paramName] = pathPart || ""
+        params[paramName] = decodeURIComponent(pathPart || "")
       }
     }
 
@@ -605,7 +448,7 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       // duplicate addEventListener call is blocked. A route deferred to startup
       // or sign-in can be consumed immediately, regardless of the dedup window.
       const now = Date.now()
-      const authReplay = replayPending && deferredUrl.current === url
+      const authReplay = replayPending && nav.getPendingRoute() === url
       if (processingUrls.current.has(url)) return
       if (!initial && !authReplay && url === lastProcessed.current.url && now - lastProcessed.current.time < 3000) {
         console.log("DEEPLINK: Ignoring duplicate URL")
@@ -616,18 +459,21 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       const parsedUrl = new URL(url.startsWith("/") ? "https://apps.mentra.glass" + url : url)
       const matchedRoute = findMatchingRoute(parsedUrl)
       if (!matchedRoute) {
-        console.warn("No matching route found for URL:", url)
         config.fallbackHandler?.(url)
         return
       }
 
-      // Queue cold-start navigation before yielding to startup.
-      if (initial) {
-        deferredUrl.current = url
+      const currentRoute = nav.getCurrentRoute()
+      const setupInProgress = currentRoute === null || currentRoute === "/" ||
+        currentRoute.startsWith("/onboarding/") || currentRoute.startsWith("/pairing/")
+      if (matchedRoute.requiresAuth && (initial || (!replayPending && setupInProgress))) {
         nav.setPendingRoute(url)
-        // Protected screens need initialized app state, not just authentication.
-        // Home replays them after startup/onboarding; OAuth callbacks still run here.
-        if (matchedRoute.requiresAuth) return
+        return
+      }
+
+      // Public callbacks still run during startup; protected links wait for Home.
+      if (initial) {
+        nav.setPendingRoute(url)
         await new Promise((resolve) => setTimeout(resolve, 1000))
         // Respect cancellation or another consumer during the public-link delay.
         if (nav.getPendingRoute() !== url) {
@@ -641,12 +487,11 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       if (processingUrls.current.has(url)) return
       processingUrls.current.add(url)
       claimedUrl = url
-      if (deferredUrl.current === url) deferredUrl.current = null
       if (nav.getPendingRoute() === url) nav.setPendingRoute(null)
 
       // small hack since some sources strip the host and we want to put the url into URL object here
       if (url.startsWith("/")) {
-        url = "https://apps.mentra.glass" + url
+        url = parsedUrl.href
       }
 
       const authed = await config.authCheckHandler()
@@ -666,12 +511,11 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
       if (matchedRoute.requiresAuth && !authed) {
         console.warn("Authentication required for route:", matchedRoute.pattern)
         // Store the URL for after authentication
-        deferredUrl.current = claimedUrl
         nav.setPendingRoute(claimedUrl)
         setTimeout(() => {
           if (isCurrent && !isCurrent()) return
           try {
-            nav.replace("/auth/start")
+            nav.replace(deploymentStore.getActive().kind === "workspace" ? "/auth/workspace-signin" : "/auth/start")
           } catch (error) {
             console.warn("Navigation failed, router may not be ready:", error)
           }
@@ -681,17 +525,8 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
 
       // Extract parameters from URL
       const params = extractParams(parsedUrl, matchedRoute.pattern)
-      if (authed) {
-        params.authed = "true"
-      }
-      if (!initial) {
-        params.preloaded = "true"
-      }
 
       try {
-        console.log("@@@@@@@@@@@@@ MATCHED ROUTE @@@@@@@@@@@@@@@", matchedRoute)
-        console.log("@@@@@@@@@@@@@ PARAMS @@@@@@@@@@@@@@@", params)
-        console.log("@@@@@@@@@@@@@ URL @@@@@@@@@@@@@@@", url)
         setSplashEnabled(true)
         // OAuth must start its one-time exchange while the browser is still
         // presented. A JS timer can be suspended during that transition.

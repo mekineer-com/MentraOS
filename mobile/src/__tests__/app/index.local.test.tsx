@@ -70,6 +70,7 @@ jest.mock("@/stores/navigation", () => ({
       push: mockPush,
       clearHistoryAndGoHome: mockGoHome,
       getPendingRoute: () => mockPendingRoute,
+      getCurrentRoute: () => mockPathname,
       setPendingRoute: (url: string | null) => { mockPendingRoute = url },
       setAnimation: jest.fn(),
     }),
