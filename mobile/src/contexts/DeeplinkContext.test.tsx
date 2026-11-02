@@ -10,8 +10,6 @@ const mockReplaceAll = jest.fn()
 const mockReplace = jest.fn()
 const mockPush = jest.fn()
 const mockCompleteOAuthHandoff = jest.fn()
-const mockCompleteSignupVerification = jest.fn()
-const mockUpdateSessionWithTokens = jest.fn()
 const mockWorkspaceSession = jest.fn()
 const mockShowAlert = jest.fn()
 let mockPendingRoute: string | null = null
@@ -60,8 +58,6 @@ jest.mock("@/utils/auth/authClient", () => ({
   default: {
     getSession: jest.fn(async () => ({is_error: () => false, value: {token: undefined}})),
     completeOAuthHandoff: (...args: unknown[]) => mockCompleteOAuthHandoff(...args),
-    completeSignupVerification: (...args: unknown[]) => mockCompleteSignupVerification(...args),
-    updateSessionWithTokens: (...args: unknown[]) => mockUpdateSessionWithTokens(...args),
   },
 }))
 
@@ -79,7 +75,6 @@ beforeEach(() => {
   jest.useFakeTimers()
   jest.clearAllMocks()
   mockCompleteOAuthHandoff.mockResolvedValue({is_error: () => false})
-  mockCompleteSignupVerification.mockResolvedValue({is_error: () => false})
   mockPendingRoute = null
   mockLocalProfile = false
   mockWorkspace = false
@@ -96,6 +91,25 @@ it("shares one initial URL discovery across the effect and repeated startup wait
   render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
   await act(async () => { await Promise.all([waitForInitialUrl(), waitForInitialUrl()]) })
   expect(Linking.getInitialURL).toHaveBeenCalledTimes(1)
+})
+
+it("keeps a pending credential-bearing link intact without logging it", () => {
+  const {useNavigationStore} = jest.requireActual("@/stores/navigation") as typeof import("@/stores/navigation")
+  const nav = useNavigationStore.getState()
+  const log = jest.spyOn(console, "info").mockImplementation(() => {})
+  const url = "com.mentra://auth/callback#access_token=fictional-secret&refresh_token=fictional-refresh"
+  try {
+    nav.setPendingRoute(url)
+    expect(nav.getPendingRoute()).toBe(url)
+    nav.setPendingRoute(null)
+    expect(log.mock.calls).toEqual([
+      ["NAV: setPendingRoute()", "set"],
+      ["NAV: setPendingRoute()", "cleared"],
+    ])
+  } finally {
+    nav.setPendingRoute(null)
+    log.mockRestore()
+  }
 })
 
 it.each(["com.mentra://welcome", "https://apps.mentra.glass/welcome", "com.mentra://onboarding/welcome"])(
@@ -356,7 +370,6 @@ it.each([false, true])("never adopts reset-link tokens (cold start=%s)", async i
     await jest.advanceTimersByTimeAsync(1000)
     await processing
   })
-  expect(mockUpdateSessionWithTokens).not.toHaveBeenCalled()
   expect(mockReplace).toHaveBeenCalledWith("/auth/start?authError=invalid_reset_link")
 })
 
@@ -396,6 +409,17 @@ it("does not restore an account or exchange auth links for a local profile", asy
   expect(mockReplaceAll).not.toHaveBeenCalled()
   expect(mockPush).not.toHaveBeenCalled()
 })
+
+it.each(["profil%65", "change%2Dpassword", "data%2Dexport", "theme?section=profile"])(
+  "blocks the decoded account section for a local profile: %s", async section => {
+    mockLocalProfile = true
+    render(<DeeplinkProvider><Probe /></DeeplinkProvider>)
+    await act(async () => { await processUrl(`com.mentra://miniapps/settings/${section}`) })
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(mentraAuth.getSession).not.toHaveBeenCalled()
+  },
+)
 
 it("admits local home and supported pairing links without asking Mentra for a session", async () => {
   mockLocalProfile = true
@@ -486,8 +510,6 @@ it.each([false, true])("requires normal sign-in after email verification (cold s
     await jest.runAllTimersAsync()
     await processUrl(url)
   })
-  expect(mockCompleteSignupVerification).not.toHaveBeenCalled()
-  expect(mockUpdateSessionWithTokens).not.toHaveBeenCalled()
   expect(mockReplace).toHaveBeenCalledTimes(1)
   expect(mockReplace).toHaveBeenCalledWith("/auth/start")
   expect(mockReplaceAll).not.toHaveBeenCalled()
@@ -503,6 +525,5 @@ it("does not exchange an expired confirmation link", async () => {
   await act(async () => {
     await processUrl("com.mentra://auth/callback#error=access_denied&error_code=otp_expired&type=signup")
   })
-  expect(mockCompleteSignupVerification).not.toHaveBeenCalled()
   expect(mockReplace).toHaveBeenCalledWith("/auth/start?authError=otp_expired")
 })

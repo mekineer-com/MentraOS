@@ -141,7 +141,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   },
 
   setPendingRoute: (route) => {
-    console.info("NAV: setPendingRoute()", route)
+    console.info("NAV: setPendingRoute()", route === null ? "cleared" : "set")
     set({pendingRoute: route})
   },
   getPendingRoute: () => get().pendingRoute,

@@ -496,12 +496,13 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
 
       const authed = await config.authCheckHandler()
       if (isCurrent && !isCurrent()) return
+      const params = extractParams(parsedUrl, matchedRoute.pattern)
       const accountSettings = ["profile", "change-password", "data-export"]
       if (
         isLocalConsumer(deploymentStore.getActive()) &&
         (matchedRoute.pattern.startsWith("/auth/") ||
           (matchedRoute.pattern === "/miniapps/settings/:section" &&
-            accountSettings.includes(parsedUrl.pathname.split("/").pop()!)))
+            accountSettings.includes(params.section)))
       ) {
         console.warn("DEEPLINK: account actions are unavailable for this local profile")
         return
@@ -522,9 +523,6 @@ export const DeeplinkProvider: FC<{children: ReactNode}> = ({children}) => {
         }, 100)
         return
       }
-
-      // Extract parameters from URL
-      const params = extractParams(parsedUrl, matchedRoute.pattern)
 
       try {
         setSplashEnabled(true)
