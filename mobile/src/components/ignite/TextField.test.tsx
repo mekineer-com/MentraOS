@@ -1,4 +1,6 @@
 import {render} from "@testing-library/react-native"
+import {readFileSync} from "node:fs"
+import {join} from "node:path"
 import {StyleSheet, View} from "react-native"
 
 import {colors as light} from "@/theme/colors"
@@ -14,6 +16,14 @@ jest.mock("@/contexts/ThemeContext", () => ({useAppTheme: () => ({
 jest.mock("@/theme", () => ({$styles: {row: {flexDirection: "row"}}}))
 jest.mock("@/i18n", () => ({isRTL: false, translate: (key: string) => key}))
 jest.mock("./Text", () => ({Text: require("react-native").Text}))
+
+test("miniapp URL input uses the defined foreground and background utilities", () => {
+  const source = readFileSync(join(__dirname, "../../app/miniapps/miniappdev/developer-url.tsx"), "utf8")
+  const input = source.match(/<TextInput\b[\s\S]*?\/>/)?.[0] ?? ""
+  expect(input).toContain("text-foreground")
+  expect(input).toContain("bg-background")
+  expect(input).not.toMatch(/\btext-text\b/)
+})
 
 describe.each([["light", light], ["dark", dark]] as const)("TextField in %s mode", (_name, colors) => {
   test.each([false, true])("uses matching theme colors (disabled=%s)", disabled => {

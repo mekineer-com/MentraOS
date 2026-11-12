@@ -219,7 +219,7 @@ export default function MiniappDeveloperUrlScreen() {
                 {translate("debugSettings:miniappUrlSubtitleSuffix")}
               </Text>
               <TextInput
-                className="bg-background border border-primary rounded-lg px-3 py-2 text-sm mt-1 mb-1 text-text"
+                className="bg-background border border-primary rounded-lg px-3 py-2 text-sm mt-1 mb-1 text-foreground"
                 placeholder="http://192.168.1.50:3000"
                 placeholderTextColor={theme.colors.textDim}
                 value={url}
